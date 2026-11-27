@@ -16,6 +16,11 @@
 // Whether the last change was the person typing. Today: the cursor stepped about one cell along its row.
 #define WAS_TYPING looksLikeTyping()
 
+// cmux NIGHTLY's renderer hands the shader y-DOWN coordinates (fragCoord and the cursor alike; the
+// cursor spans y − h … y): measured from where the number landed. Upstream Ghostty is y-up: set 0.
+#define SCREEN_Y_DOWN 1
+const float UP = SCREEN_Y_DOWN == 1 ? -1.0 : 1.0; // multiply a y offset by this to go up the screen
+
 // ─── Tuning ──────────────────────────────────────────────────────────────────────────────────────
 const float COMBO_TIMEOUT = 2.5;  // seconds without a move before the combo hides
 const float SPARK_LIFE = 0.6;     // seconds a burst of sparks lives
@@ -48,7 +53,7 @@ float hash(float n) { return fract(sin(n) * 43758.5453123); }
 vec3 comboColor(int n) {
     float h = max(0.0, 100.0 - float(n) * 1.2) / 360.0;
     vec3 k = mod(vec3(0.0, 8.0, 4.0) + h * 12.0, 12.0);
-    return 0.5 - 0.5 * clamp(min(k - 3.0, 9.0 - k), -1.0, 1.0);
+    return 0.45 - 0.45 * clamp(min(k - 3.0, 9.0 - k), -1.0, 1.0); // lightness 45%, as the original
 }
 
 float segment(vec2 p, vec2 a, vec2 b) {
@@ -96,7 +101,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float kick = (typing && age >= 0.0) ? exp(-age * 18.0) * (1.0 + min(float(combo), 60.0) / 30.0) : 0.0;
     vec2 shake = kick * SHAKE_PX * px * vec2(sin(iTime * 97.0 + seed), cos(iTime * 83.0 + seed * 0.7));
     vec4 color = texture(iChannel0, (fragCoord - shake) / iResolution.xy);
-    vec2 center = vec2(cur.x + cur.z * 0.5, cur.y - cur.w * 0.5) + shake;
+    vec2 center = vec2(cur.x + cur.z * 0.5, cur.y - cur.w * 0.5) + shake; // y − h/2 is the middle either way
     vec3 tint = comboColor(combo);
 
     // Sparks: more of them as the combo grows.
@@ -109,8 +114,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
             float fi = float(i);
             float angle = hash(seed + fi) * 6.2831853;
             float speed = mix(80.0, 320.0, hash(seed + fi * 1.7)) * px;
-            vec2 vel = vec2(cos(angle), sin(angle) * 0.7 + 0.55) * speed;
-            vec2 p = center + vel * age - vec2(0.0, 520.0 * px) * age * age;
+            vec2 vel = vec2(cos(angle), (sin(angle) * 0.7 + 0.55) * UP) * speed;
+            vec2 p = center + vel * age - vec2(0.0, 520.0 * px * UP) * age * age;
             float r = mix(1.5, 3.5, hash(seed + fi * 3.1)) * px * life;
             float d = length(fragCoord - p);
             float spark = smoothstep(r + 1.0, r * 0.3, d) + 0.4 * exp(-d * d / (r * r * 8.0 + 1.0));
@@ -127,13 +132,20 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         float pop = 1.0 + 0.4 * exp(-age * 14.0);
         float unit = cur.w * NUMBER_CELLS * 0.5 * pop; // a digit is 2 units tall
         vec2 jiggle = (vec2(hash(seed + 7.0), hash(seed + 11.0)) * 2.0 - 1.0) * cur.w * 0.35 * exp(-age * 16.0);
-        vec2 anchor = vec2(cur.x + cur.z + cur.w * 0.6, cur.y + cur.w * 0.2) + jiggle + shake;
-        float d = number((fragCoord - anchor) / unit, combo) * unit;
+        // The digits' baseline sits a little above the cursor's top edge, to its right.
+        float top = SCREEN_Y_DOWN == 1 ? cur.y - cur.w : cur.y;
+        vec2 anchor = vec2(cur.x + cur.z + cur.w * 0.4, top + cur.w * 0.15 * UP) + jiggle + shake;
+        vec2 q = fragCoord - anchor;
+        q.y *= UP; // the digit boxes are drawn y-up
+        float d = number(q / unit, combo) * unit;
         float fade = smoothstep(COMBO_TIMEOUT, COMBO_TIMEOUT - 0.5, age);
+        float edge = max(1.5, cur.w * 0.06);                       // dark outline, readable on light themes
         float body = smoothstep(1.0, -1.0, d);
-        float glow = exp(-max(d, 0.0) / (cur.w * 0.25)) * 0.6;
+        float outline = smoothstep(edge + 1.0, edge - 1.0, d) * (1.0 - body);
+        float glow = exp(-max(d - edge, 0.0) / (cur.w * 0.3)) * 0.45 * (1.0 - body - outline);
+        color.rgb = mix(color.rgb, vec3(0.08), outline * fade);
         color.rgb = mix(color.rgb, tint, body * fade);
-        color.rgb += tint * glow * fade * (1.0 - body);
+        color.rgb += tint * glow * fade;
     }
 
     fragColor = color;
