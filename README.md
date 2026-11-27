@@ -13,6 +13,20 @@ The combo resets after 2.5 s without typing.
 
 Scopes: `workspace:read` (find the focused pane and tab), `terminal:read` (read its output).
 
+## Sparks at the cursor (shader)
+
+An extension can only draw in cmux's sidebar and panes, so the explosions at the cursor are a Ghostty
+custom shader, `shaders/power_mode.glsl`: sparks burst from the cursor and the pane shakes for a
+moment whenever the cursor moves about one cell along its row. Add to the Ghostty config cmux loads
+(`cmux ghostty diagnostics` lists it; on NIGHTLY `~/.config/cmux-next/classic-ghostty/config.ghostty`):
+
+```
+custom-shader = /path/to/cmux-power-mode/shaders/power_mode.glsl
+custom-shader-animation = true
+```
+
+then `cmux settings reload-configuration`.
+
 ## Install
 
 ```sh
