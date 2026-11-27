@@ -58,7 +58,7 @@ vec3 comboColor(int n) {
 
 float segment(vec2 p, vec2 a, vec2 b) {
     vec2 pa = p - a, ba = b - a;
-    return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)) - 0.13;
+    return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)) - 0.2; // heavy, like font-weight 900
 }
 
 // A seven-segment digit in a 1 × 2 box (origin bottom-left); distance in box units.
@@ -75,7 +75,12 @@ float digit(vec2 p, int d) {
     return r;
 }
 
-// Up to three digits, left to right, 1.6 box widths apart.
+// "×", in a box 0.8 wide, sitting low like the original's `${count}×`.
+float times(vec2 p) {
+    return min(segment(p, vec2(0.1, 0.15), vec2(0.7, 0.85)), segment(p, vec2(0.1, 0.85), vec2(0.7, 0.15)));
+}
+
+// Up to three digits then "×", left to right, 1.55 box widths apart.
 float number(vec2 p, int n) {
     n = min(n, 999);
     int count = n >= 100 ? 3 : n >= 10 ? 2 : 1;
@@ -83,10 +88,10 @@ float number(vec2 p, int n) {
     int div = count == 3 ? 100 : count == 2 ? 10 : 1;
     for (int i = 0; i < 3; i++) {
         if (i >= count) break;
-        r = min(r, digit(p - vec2(float(i) * 1.6, 0.0), (n / div) % 10));
+        r = min(r, digit(p - vec2(float(i) * 1.55, 0.0), (n / div) % 10));
         div /= 10;
     }
-    return r;
+    return min(r, times(p - vec2(float(count) * 1.55, 0.0)));
 }
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
@@ -130,8 +135,11 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     // The combo number: up and to the right of the cursor; pops and jiggles on each key, fades out
     // in the last half second before the timeout.
     if (typing && combo > 0 && age >= 0.0 && age < COMBO_TIMEOUT) {
-        float pop = 1.0 + 0.4 * exp(-age * 14.0);
-        float unit = cur.w * NUMBER_CELLS * 0.5 * pop; // a digit is 2 units tall
+        // As the original: it jumps big on each key and eases back (½ every ~0.12 s), and the resting
+        // size grows with the combo.
+        float pop = 1.0 + 0.6 * exp2(-age / 0.12);
+        float grow = 1.0 + min(float(combo), 100.0) / 200.0;
+        float unit = cur.w * NUMBER_CELLS * 0.5 * pop * grow; // a digit is 2 units tall
         vec2 jiggle = (vec2(hash(seed + 7.0), hash(seed + 11.0)) * 2.0 - 1.0) * cur.w * 0.35 * exp(-age * 16.0);
         // The digits' baseline sits a little above the cursor's top edge, to its right.
         float top = SCREEN_Y_DOWN == 1 ? cur.y - cur.w : cur.y;
@@ -140,16 +148,17 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         q.y *= UP; // the digit boxes are drawn y-up
         float d = number(q / unit, combo) * unit;
         float fade = smoothstep(COMBO_TIMEOUT, COMBO_TIMEOUT - 0.5, age);
-        float edge = max(1.5, cur.w * 0.06);                       // dark outline, readable on light themes
+        // The original's look: white text, a 2 px stroke and a 15 px glow in the combo colour.
+        float edge = 2.0 * px;
         float body = smoothstep(1.0, -1.0, d);
         float outline = smoothstep(edge + 1.0, edge - 1.0, d) * (1.0 - body);
-        float glow = exp(-max(d - edge, 0.0) / (cur.w * 0.3)) * 0.45 * (1.0 - body - outline);
+        float glow = exp(-max(d - edge, 0.0) / (15.0 * px * 0.5)) * 0.7 * (1.0 - body - outline);
         // cmux's window is translucent: the pane's background pixels have alpha < 1, so everything
         // drawn here raises alpha too (premultiplied "over"), or it shows only on top of text.
-        color = mix(color, vec4(vec3(0.08), 1.0), outline * fade);
-        color = mix(color, vec4(tint, 1.0), body * fade);
         color.rgb += tint * glow * fade;
         color.a = max(color.a, glow * fade);
+        color = mix(color, vec4(tint, 1.0), outline * fade);
+        color = mix(color, vec4(1.0), body * fade);
     }
 
     fragColor = color;
