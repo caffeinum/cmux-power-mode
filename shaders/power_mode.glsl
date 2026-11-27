@@ -124,6 +124,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         float fd = length(fragCoord - center);
         light += vec3(1.0, 0.75, 0.35) * exp(-fd * fd / (cur.w * cur.w * 0.6)) * exp(-age * 12.0) * 0.7;
         color.rgb += light;
+        color.a = max(color.a, clamp(max(light.r, max(light.g, light.b)), 0.0, 1.0));
     }
 
     // The combo number: up and to the right of the cursor; pops and jiggles on each key, fades out
@@ -143,9 +144,12 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         float body = smoothstep(1.0, -1.0, d);
         float outline = smoothstep(edge + 1.0, edge - 1.0, d) * (1.0 - body);
         float glow = exp(-max(d - edge, 0.0) / (cur.w * 0.3)) * 0.45 * (1.0 - body - outline);
-        color.rgb = mix(color.rgb, vec3(0.08), outline * fade);
-        color.rgb = mix(color.rgb, tint, body * fade);
+        // cmux's window is translucent: the pane's background pixels have alpha < 1, so everything
+        // drawn here raises alpha too (premultiplied "over"), or it shows only on top of text.
+        color = mix(color, vec4(vec3(0.08), 1.0), outline * fade);
+        color = mix(color, vec4(tint, 1.0), body * fade);
         color.rgb += tint * glow * fade;
+        color.a = max(color.a, glow * fade);
     }
 
     fragColor = color;
