@@ -2,13 +2,15 @@
 // sparks on every hit and a shout at each milestone. Inspired by hoovercj/vscode-power-mode.
 //
 // cmux gives an extension no keystroke event, so the focused terminal's output is polled: an
-// echo of one typed key comes back as a tiny chunk (1 to 4 visible characters). Bigger chunks
-// are program output and don't count.
+// echo of one typed key comes back as a small burst of bytes. Bigger bursts are program output
+// and don't count.
 import { cmux, computed, HStack, Panel, Particles, signal, Spacer, Text, VStack, section } from "cmux-extension-sdk"
 
 const POLL_MS = 120
 const COMBO_TIMEOUT_MS = 2500
-const MAX_KEY_CHUNK = 4
+// One typed key's echo: a few bytes in a shell, a few hundred when a TUI (claude, paw chat) repaints
+// its prompt line and footer. More than this in one poll is program output.
+const MAX_KEY_BYTES = 600
 const MILESTONES: Array<[number, string]> = [
   [100, "GODLIKE"],
   [50, "UNSTOPPABLE"],
@@ -28,14 +30,6 @@ let lastHit = 0
 let polling = false
 let started = false
 
-const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[@-_]/g
-
-export function keystrokesIn(chunk: string): number {
-  const visible = chunk.replace(ANSI, "").replace(/[\r\n\x00-\x08\x0b-\x1f\x7f]/g, "")
-  if (visible.length === 0) return chunk.includes("\b") || chunk.includes("\x7f") ? 1 : 0
-  return visible.length <= MAX_KEY_CHUNK ? 1 : 0
-}
-
 async function focusedTerminal(): Promise<string | null> {
   const panes = await cmux.pane.list({})
   const pane = panes.find((p) => p.focused)
@@ -54,6 +48,21 @@ function hit(now: number) {
   setBoom(`hit-${next}`)
 }
 
+// Bytes the terminal printed since the last poll. A read without `after` answers the tail and its
+// end offset; `complete` stays false on a live terminal, so a page shorter than the limit is the end.
+const PAGE = 65536
+async function drain(term: string): Promise<number> {
+  let bytes = 0
+  for (let page = 0; page < 16; page++) {
+    const read = await cmux.terminal.output_read({ terminal: term, after: offset, max_bytes: PAGE })
+    const got = offset === undefined ? 0 : Number(read.next_offset) - Number(offset)
+    bytes += got
+    offset = read.next_offset
+    if (got < PAGE) break
+  }
+  return bytes
+}
+
 async function poll() {
   if (polling) return
   polling = true
@@ -63,12 +72,10 @@ async function poll() {
     if (focused !== terminal) {
       terminal = focused
       offset = undefined
-    }
-    if (terminal) {
-      const read = await cmux.terminal.output_read({ terminal, after: offset, max_bytes: 4096 })
-      const first = offset === undefined
-      offset = read.next_offset
-      if (!first && keystrokesIn(read.text) > 0) hit(now)
+      if (terminal) await drain(terminal) // catch up silently: old output is not typing
+    } else if (terminal) {
+      const bytes = await drain(terminal)
+      if (bytes > 0 && bytes <= MAX_KEY_BYTES) hit(now)
     }
     if (combo() > 0 && now - lastHit > COMBO_TIMEOUT_MS) setCombo(0)
     setProblem(null)

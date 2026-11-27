@@ -7,8 +7,8 @@ throws sparks on every hit and shouts at 10, 25, 50 and 100. Inspired by
 [vscode-power-mode](https://github.com/hoovercj/vscode-power-mode).
 
 cmux gives extensions no keystroke event, so it reads the focused terminal's output: the echo of one
-typed key is a tiny chunk (1 to 4 visible characters) and counts as a hit; bigger chunks are program
-output and don't. Keys that don't echo are missed, and fast streaming output can add the odd hit.
+typed key is a small burst (up to 600 bytes, so a TUI repainting its prompt still counts) and counts as
+a hit; bigger bursts are program output and don't. Keys that don't echo are missed, and fast streaming output can add the odd hit.
 The combo resets after 2.5 s without typing.
 
 Scopes: `workspace:read` (find the focused pane and tab), `terminal:read` (read its output).
@@ -16,7 +16,9 @@ Scopes: `workspace:read` (find the focused pane and tab), `terminal:read` (read 
 ## Install
 
 ```sh
-cmux apps install github.com/caffeinum/cmux-power-mode
+cmux ext add caffeinum/cmux-power-mode
+# on a NIGHTLY where its install step fails (FEEDBACK.md #1):
+cmux action run app.install --app local/cmux-power-mode
 ```
 
 ## Work on it
