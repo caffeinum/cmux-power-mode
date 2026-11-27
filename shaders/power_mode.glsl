@@ -25,7 +25,8 @@ const float UP = SCREEN_Y_DOWN == 1 ? -1.0 : 1.0; // multiply a y offset by this
 const float COMBO_TIMEOUT = 2.5;  // seconds without a move before the combo hides
 const float SPARK_LIFE = 0.6;     // seconds a burst of sparks lives
 const int MAX_SPARKS = 24;
-const float SHAKE_PX = 3.0;       // peak pane shake, in pixels at a 32 px cell
+const float SHAKE_MIN_PX = 3.0;   // peak shake at the start of a combo, in pixels
+const float SHAKE_MAX_PX = 6.0;   // …growing to this by a 30× combo, and no further
 const float NUMBER_CELLS = 1.6;   // digit height, in cell heights
 
 // ─── Today's stand-ins ───────────────────────────────────────────────────────────────────────────
@@ -102,9 +103,10 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float seed = LAST_KEY_TIME * 17.13;
     float px = cur.w / 32.0; // scale everything with the cell, so retina and font size both work
 
-    // Shake: a kick on every keystroke, decaying fast; harder as the combo grows.
-    float kick = (typing && age >= 0.0) ? exp(-age * 18.0) * (1.0 + min(float(combo), 60.0) / 30.0) : 0.0;
-    vec2 shake = kick * SHAKE_PX * px * vec2(sin(iTime * 97.0 + seed), cos(iTime * 83.0 + seed * 0.7));
+    // Shake: a kick on every keystroke, decaying fast; 3 px growing to 6 px by a 30× combo.
+    float amp = mix(SHAKE_MIN_PX, SHAKE_MAX_PX, min(float(combo), 30.0) / 30.0);
+    float kick = (typing && age >= 0.0) ? exp(-age * 18.0) : 0.0;
+    vec2 shake = kick * amp * vec2(sin(iTime * 97.0 + seed), cos(iTime * 83.0 + seed * 0.7));
     vec4 color = texture(iChannel0, (fragCoord - shake) / iResolution.xy);
     vec2 center = vec2(cur.x + cur.z * 0.5, cur.y - cur.w * 0.5) + shake; // y − h/2 is the middle either way
     vec3 tint = comboColor(combo);
@@ -140,7 +142,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         float pop = 1.0 + 0.6 * exp2(-age / 0.12);
         float grow = 1.0 + min(float(combo), 100.0) / 200.0;
         float unit = cur.w * NUMBER_CELLS * 0.5 * pop * grow; // a digit is 2 units tall
-        vec2 jiggle = (vec2(hash(seed + 7.0), hash(seed + 11.0)) * 2.0 - 1.0) * cur.w * 0.35 * exp(-age * 16.0);
+        vec2 jiggle = (vec2(hash(seed + 7.0), hash(seed + 11.0)) * 2.0 - 1.0) * amp * exp(-age * 16.0);
         // The digits' baseline sits a little above the cursor's top edge, to its right.
         float top = SCREEN_Y_DOWN == 1 ? cur.y - cur.w : cur.y;
         vec2 anchor = vec2(cur.x + cur.z + cur.w * 0.4, top + cur.w * 0.15 * UP) + jiggle + shake;
