@@ -1,0 +1,32 @@
+{
+  "$schema": "https://cmux.dev/schemas/cmux-app/2.json",
+  "manifestVersion": 2,
+  "id": "caffeinum/cmux-power-mode",
+  "repository": "https://github.com/caffeinum/cmux-power-mode",
+  "name": "Power mode",
+  "version": "0.1.0",
+  "description": "A combo counter with sparks that climbs as you type in the focused terminal. Inspired by vscode-power-mode.",
+  "engines": {
+    "cmux": "^2.0"
+  },
+  "runtime": {
+    "main": "dist/main.js"
+  },
+  "implements": {
+    "cmux.section/1": {
+      "export": "renderSection",
+      "title": "Power mode",
+      "symbol": "sparkles",
+      "options": {
+        "defaultRegion": "bottom"
+      }
+    }
+  },
+  "files": [
+    "dist/"
+  ],
+  "scopes": {
+    "workspace:read": "Find the focused pane and tab.",
+    "terminal:read": "Watch the focused terminal's output for typed keys."
+  }
+}
