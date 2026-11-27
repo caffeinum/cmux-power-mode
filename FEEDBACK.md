@@ -39,6 +39,14 @@ bundle `com.cmuxterm.app.nightly`), 2026-11-27. Each item: what happened, what I
 8. **`cmux terminal <t> output read --json` prints invalid JSON**: raw control characters (ESC,
    etc.) inside the `text` string, so `jq` fails with "control characters from U+0000 through
    U+001F must be escaped". Python's `json.loads(..., strict=False)` reads it.
+9a. **`terminal.output_read` with `max_bytes` above ~8 KiB fails** on some terminals with
+   `operation.failed: could not read terminal output` (12000 fails, 8192 works, same terminal, same
+   moment), while others take 65536. Expected: a clamp to the limit, or a limit in the docs and a
+   `usage.invalid` naming it.
+9b. **Where a read without `after` starts is inconsistent**: on one terminal it answered the tail,
+   on another offset 0 (the whole history). The only way I found to get the end offset is a read
+   with `after` far past the end (it answers `complete: true` at the end). An `after: "end"` (or
+   the end offset in `terminal.get`) would be clearer.
 9. **`ext shot` reloads the extension**, so it can't show live state (a counter mid-combo). A
    `--no-reload` shot of the running instance would make it a test tool.
 

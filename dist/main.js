@@ -2575,7 +2575,8 @@
   var EVENT_STREAMS = Object.keys(events_default.events);
   var POLL_MS = 120;
   var COMBO_TIMEOUT_MS = 2500;
-  var MAX_KEY_BYTES = 600;
+  var MAX_TYPING_BYTES = 8192;
+  var MAX_KEYS_PER_POLL = 6;
   var MILESTONES = [
     [100, "GODLIKE"],
     [50, "UNSTOPPABLE"],
@@ -2584,45 +2585,62 @@
   ];
   var [combo, setCombo] = signal(0);
   var [best, setBest] = signal(0);
-  var [boom, setBoom] = signal("idle");
+  var [hits, setHits] = signal(0);
   var [problem, setProblem] = signal(null);
   var shout = computed(() => MILESTONES.find(([n]) => combo() >= n)?.[1] ?? null);
   var terminal = null;
-  var offset;
+  var offset = "0";
   var lastHit = 0;
   var polling = false;
   var started = false;
+  var lastWhy = "";
+  function debugNull(why) {
+    if (why !== lastWhy)
+      cmux.log(why);
+    lastWhy = why;
+    return null;
+  }
   async function focusedTerminal() {
     const panes = await cmux.pane.list({});
     const pane = panes.find((p) => p.focused);
     if (!pane)
-      return null;
+      return debugNull(`no focused pane among ${panes.length}`);
     const tabs = await cmux.tab.list({ pane: pane.id });
     const tab = tabs.find((t) => t.focused);
     if (!tab || tab.content_kind !== "terminal" || typeof tab.content_id !== "string")
-      return null;
+      return debugNull(`pane ${pane.id}: tab ${JSON.stringify(tab ?? null).slice(0, 200)}`);
     return tab.content_id;
   }
-  function hit(now) {
-    const next = now - lastHit > COMBO_TIMEOUT_MS ? 1 : combo() + 1;
+  var keySize = 0;
+  function keysIn(bytes) {
+    if (keySize === 0 || bytes < keySize)
+      keySize = bytes;
+    return Math.max(1, Math.min(MAX_KEYS_PER_POLL, Math.round(bytes / keySize)));
+  }
+  function hit(now, keys) {
+    const next = (now - lastHit > COMBO_TIMEOUT_MS ? 0 : combo()) + keys;
     lastHit = now;
     setCombo(next);
     if (next > best())
       setBest(next);
-    setBoom(`hit-${next}`);
+    setHits(hits() + 1);
   }
-  var PAGE = 65536;
+  var PAGE = 8192;
   async function drain(term) {
     let bytes = 0;
     for (let page = 0;page < 16; page++) {
       const read = await cmux.terminal.output_read({ terminal: term, after: offset, max_bytes: PAGE });
-      const got = offset === undefined ? 0 : Number(read.next_offset) - Number(offset);
+      const got = Number(read.next_offset) - Number(offset);
       bytes += got;
       offset = read.next_offset;
       if (got < PAGE)
         break;
     }
     return bytes;
+  }
+  var PAST_END = "999999999999";
+  async function tail(term) {
+    return (await cmux.terminal.output_read({ terminal: term, after: PAST_END, max_bytes: 1 })).next_offset;
   }
   async function poll() {
     if (polling)
@@ -2632,20 +2650,24 @@
       const now = Date.now();
       const focused = await focusedTerminal();
       if (focused !== terminal) {
+        cmux.log(`focused terminal: ${focused}`);
         terminal = focused;
-        offset = undefined;
+        keySize = 0;
         if (terminal)
-          await drain(terminal);
+          offset = await tail(terminal);
       } else if (terminal) {
         const bytes = await drain(terminal);
-        if (bytes > 0 && bytes <= MAX_KEY_BYTES)
-          hit(now);
+        if (bytes > 0 && bytes <= MAX_TYPING_BYTES)
+          hit(now, keysIn(bytes));
       }
       if (combo() > 0 && now - lastHit > COMBO_TIMEOUT_MS)
         setCombo(0);
       setProblem(null);
     } catch (e) {
-      setProblem(e.message);
+      const message = e.message;
+      if (message !== problem())
+        cmux.log(`poll failed: ${message}`);
+      setProblem(message);
     } finally {
       polling = false;
     }
@@ -2654,19 +2676,22 @@
     if (started)
       return;
     started = true;
+    cmux.log("power mode: polling");
     cmux.timer.every(POLL_MS, () => void poll());
   }
   var renderSection = section(() => {
     start();
     return Panel({ title: "Power mode" }, [
-      VStack({ alignment: "leading", spacing: 4 }, [
-        HStack([
-          Text(() => combo() > 0 ? `${combo()}× combo` : "Start typing").font("headline"),
-          Spacer(),
-          Text(() => best() > 0 ? `best ${best()}` : "").font("caption").color("secondary")
-        ]),
-        Text(() => problem() ?? shout() ?? "").font("caption").color(() => problem() ? cmux.theme.danger : cmux.theme.warning),
-        Particles({ preset: "sparkles", burst: () => Math.min(16, 4 + Math.floor(combo() / 5)), rate: 0, trigger: boom, size: 1 })
+      ZStack([
+        Particles({ preset: "sparkles", burst: hits, colors: () => combo() >= 25 ? ["#ff3b30", "#ff9500", "#ffcc00"] : null }).frame({ height: 64 }),
+        VStack({ alignment: "leading", spacing: 4 }, [
+          HStack([
+            Text(() => combo() > 0 ? `${combo()}× combo` : "Start typing").font(() => combo() >= 10 ? "title2" : "headline"),
+            Spacer(),
+            Text(() => best() > 0 ? `best ${best()}` : "").font("caption").color("secondary")
+          ]),
+          Text(() => problem() ?? shout() ?? "").font("caption").color(() => problem() ? cmux.theme.danger : cmux.theme.warning)
+        ])
       ])
     ]);
   });
