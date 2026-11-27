@@ -1,51 +1,140 @@
-// Power mode at the cursor: sparks burst from it and the pane shakes for a moment each time you type.
-// A Ghostty custom shader (cmux renders terminals with Ghostty). Uses Ghostty's cursor uniforms:
-// iCurrentCursor / iPreviousCursor (x, y = top-left in pixels, y up; z, w = size) and
-// iTimeCursorChange. A shader keeps no state, so "typing" is a guess: the cursor moved about one
-// cell along the same row. Program output that moves the cursor the same way sparks too.
+// Power mode at the cursor, in one Ghostty custom shader (cmux renders terminals with Ghostty):
+// sparks burst from the cursor, the pane shakes, and a combo number next to the cursor pops,
+// jiggles and turns from green to red. Inspired by hoovercj/vscode-power-mode.
+//
+// A shader keeps nothing between frames, so the combo is the LINE LENGTH: how far right the cursor
+// is on its row. It grows as you type, drops on backspace, and hides 2.5 s after the cursor last moved.
 
-const float DURATION = 0.6;   // seconds a burst lives
-const int SPARKS = 20;
-const float SHAKE_PX = 3.0;   // peak shake, in pixels
+// ─── Inputs cmux doesn't give a shader yet ───────────────────────────────────────────────────────
+// When cmux lets an extension set a shader value (manaflow-ai/cmux#63172), replace the right-hand
+// side of each with that uniform; everything below reads only these.
+
+// The real keystroke count of the current combo. Today: the cursor's column on its row.
+#define COMBO_INPUT lineCombo()
+// When the last key was pressed. Today: when the cursor last moved (output moves it too).
+#define LAST_KEY_TIME iTimeCursorChange
+// Whether the last change was the person typing. Today: the cursor stepped about one cell along its row.
+#define WAS_TYPING looksLikeTyping()
+
+// ─── Tuning ──────────────────────────────────────────────────────────────────────────────────────
+const float COMBO_TIMEOUT = 2.5;  // seconds without a move before the combo hides
+const float SPARK_LIFE = 0.6;     // seconds a burst of sparks lives
+const int MAX_SPARKS = 24;
+const float SHAKE_PX = 3.0;       // peak pane shake, in pixels at a 32 px cell
+const float NUMBER_CELLS = 1.6;   // digit height, in cell heights
+
+// ─── Today's stand-ins ───────────────────────────────────────────────────────────────────────────
+
+// One cell's width: the block cursor's width, else a monospace guess from its height.
+float cellWidth() {
+    return iCurrentCursor.z > iCurrentCursor.w * 0.3 ? iCurrentCursor.z : iCurrentCursor.w * 0.5;
+}
+
+int lineCombo() {
+    return int(floor(iCurrentCursor.x / max(cellWidth(), 1.0)));
+}
+
+bool looksLikeTyping() {
+    float dx = iCurrentCursor.x - iPreviousCursor.x;
+    bool sameRow = abs(iCurrentCursor.y - iPreviousCursor.y) < 1.0;
+    return sameRow && abs(dx) > 0.25 * cellWidth() && abs(dx) < 2.5 * cellWidth();
+}
+
+// ─── Drawing ─────────────────────────────────────────────────────────────────────────────────────
 
 float hash(float n) { return fract(sin(n) * 43758.5453123); }
 
+// vscode-power-mode's colour: hsl(100 − 1.2 × combo) at full saturation — green → yellow → red.
+vec3 comboColor(int n) {
+    float h = max(0.0, 100.0 - float(n) * 1.2) / 360.0;
+    vec3 k = mod(vec3(0.0, 8.0, 4.0) + h * 12.0, 12.0);
+    return 0.5 - 0.5 * clamp(min(k - 3.0, 9.0 - k), -1.0, 1.0);
+}
+
+float segment(vec2 p, vec2 a, vec2 b) {
+    vec2 pa = p - a, ba = b - a;
+    return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)) - 0.13;
+}
+
+// A seven-segment digit in a 1 × 2 box (origin bottom-left); distance in box units.
+float digit(vec2 p, int d) {
+    int m = d == 0 ? 63 : d == 1 ? 6 : d == 2 ? 91 : d == 3 ? 79 : d == 4 ? 102 : d == 5 ? 109 : d == 6 ? 125 : d == 7 ? 7 : d == 8 ? 127 : 111;
+    float r = 1e5;
+    if ((m & 1) != 0) r = min(r, segment(p, vec2(0.1, 2.0), vec2(0.9, 2.0)));
+    if ((m & 2) != 0) r = min(r, segment(p, vec2(1.0, 1.9), vec2(1.0, 1.1)));
+    if ((m & 4) != 0) r = min(r, segment(p, vec2(1.0, 0.9), vec2(1.0, 0.1)));
+    if ((m & 8) != 0) r = min(r, segment(p, vec2(0.1, 0.0), vec2(0.9, 0.0)));
+    if ((m & 16) != 0) r = min(r, segment(p, vec2(0.0, 0.9), vec2(0.0, 0.1)));
+    if ((m & 32) != 0) r = min(r, segment(p, vec2(0.0, 1.9), vec2(0.0, 1.1)));
+    if ((m & 64) != 0) r = min(r, segment(p, vec2(0.1, 1.0), vec2(0.9, 1.0)));
+    return r;
+}
+
+// Up to three digits, left to right, 1.6 box widths apart.
+float number(vec2 p, int n) {
+    n = min(n, 999);
+    int count = n >= 100 ? 3 : n >= 10 ? 2 : 1;
+    float r = 1e5;
+    int div = count == 3 ? 100 : count == 2 ? 10 : 1;
+    for (int i = 0; i < 3; i++) {
+        if (i >= count) break;
+        r = min(r, digit(p - vec2(float(i) * 1.6, 0.0), (n / div) % 10));
+        div /= 10;
+    }
+    return r;
+}
+
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec4 cur = iCurrentCursor;
-    vec4 prev = iPreviousCursor;
-    float age = iTime - iTimeCursorChange;
+    float age = iTime - LAST_KEY_TIME;
+    bool typing = WAS_TYPING && iFocus != 0;
+    int combo = COMBO_INPUT;
+    float seed = LAST_KEY_TIME * 17.13;
+    float px = cur.w / 32.0; // scale everything with the cell, so retina and font size both work
 
-    float dx = cur.x - prev.x;
-    bool sameRow = abs(cur.y - prev.y) < 1.0;
-    bool typing = sameRow && abs(dx) > 0.25 * cur.z && abs(dx) < 2.5 * cur.z;
-    float on = (typing && age >= 0.0 && age < DURATION) ? 1.0 : 0.0;
-    on *= float(iFocus);
-
-    float kick = on * exp(-age * 18.0);
-    float seed = iTimeCursorChange * 17.13;
-    vec2 shake = kick * SHAKE_PX * vec2(sin(iTime * 97.0 + seed), cos(iTime * 83.0 + seed * 0.7));
+    // Shake: a kick on every keystroke, decaying fast; harder as the combo grows.
+    float kick = (typing && age >= 0.0) ? exp(-age * 18.0) * (1.0 + min(float(combo), 60.0) / 30.0) : 0.0;
+    vec2 shake = kick * SHAKE_PX * px * vec2(sin(iTime * 97.0 + seed), cos(iTime * 83.0 + seed * 0.7));
     vec4 color = texture(iChannel0, (fragCoord - shake) / iResolution.xy);
+    vec2 center = vec2(cur.x + cur.z * 0.5, cur.y - cur.w * 0.5) + shake;
+    vec3 tint = comboColor(combo);
 
-    if (on > 0.0) {
-        vec2 center = vec2(cur.x + cur.z * 0.5, cur.y - cur.w * 0.5) + shake;
-        float life = 1.0 - age / DURATION;
-        float scale = cur.w / 32.0; // cell height sets the size, so retina and font size both work
+    // Sparks: more of them as the combo grows.
+    if (typing && age >= 0.0 && age < SPARK_LIFE) {
+        float life = 1.0 - age / SPARK_LIFE;
+        int sparks = min(MAX_SPARKS, 6 + combo / 2);
         vec3 light = vec3(0.0);
-        for (int i = 0; i < SPARKS; i++) {
+        for (int i = 0; i < MAX_SPARKS; i++) {
+            if (i >= sparks) break;
             float fi = float(i);
             float angle = hash(seed + fi) * 6.2831853;
-            float speed = mix(80.0, 320.0, hash(seed + fi * 1.7)) * scale;
+            float speed = mix(80.0, 320.0, hash(seed + fi * 1.7)) * px;
             vec2 vel = vec2(cos(angle), sin(angle) * 0.7 + 0.55) * speed;
-            vec2 p = center + vel * age - vec2(0.0, 520.0 * scale) * age * age;
-            float r = mix(1.5, 3.5, hash(seed + fi * 3.1)) * scale * life;
+            vec2 p = center + vel * age - vec2(0.0, 520.0 * px) * age * age;
+            float r = mix(1.5, 3.5, hash(seed + fi * 3.1)) * px * life;
             float d = length(fragCoord - p);
             float spark = smoothstep(r + 1.0, r * 0.3, d) + 0.4 * exp(-d * d / (r * r * 8.0 + 1.0));
-            vec3 hue = 0.55 + 0.45 * cos(6.2831853 * (hash(seed + fi * 5.3) * 0.35 + vec3(0.0, 0.12, 0.25)));
-            light += hue * spark * life;
+            light += mix(vec3(1.0, 0.8, 0.4), tint, 0.6) * spark * life;
         }
         float fd = length(fragCoord - center);
         light += vec3(1.0, 0.75, 0.35) * exp(-fd * fd / (cur.w * cur.w * 0.6)) * exp(-age * 12.0) * 0.7;
         color.rgb += light;
     }
+
+    // The combo number: up and to the right of the cursor; pops and jiggles on each key, fades out
+    // in the last half second before the timeout.
+    if (typing && combo > 0 && age >= 0.0 && age < COMBO_TIMEOUT) {
+        float pop = 1.0 + 0.4 * exp(-age * 14.0);
+        float unit = cur.w * NUMBER_CELLS * 0.5 * pop; // a digit is 2 units tall
+        vec2 jiggle = (vec2(hash(seed + 7.0), hash(seed + 11.0)) * 2.0 - 1.0) * cur.w * 0.35 * exp(-age * 16.0);
+        vec2 anchor = vec2(cur.x + cur.z + cur.w * 0.6, cur.y + cur.w * 0.2) + jiggle + shake;
+        float d = number((fragCoord - anchor) / unit, combo) * unit;
+        float fade = smoothstep(COMBO_TIMEOUT, COMBO_TIMEOUT - 0.5, age);
+        float body = smoothstep(1.0, -1.0, d);
+        float glow = exp(-max(d, 0.0) / (cur.w * 0.25)) * 0.6;
+        color.rgb = mix(color.rgb, tint, body * fade);
+        color.rgb += tint * glow * fade * (1.0 - body);
+    }
+
     fragColor = color;
 }
