@@ -4,9 +4,11 @@
 // cmux gives an extension no keystroke event, so the focused terminal's output is polled: an
 // echo of one typed key comes back as a small burst of bytes. Bigger bursts are program output
 // and don't count.
-import { cmux, Particles, signal, Text, ZStack, section } from "cmux-extension-sdk"
+import { cmux, on, Particles, signal, Text, ZStack, section } from "cmux-extension-sdk"
 
-const POLL_MS = 120
+// Fast enough that one keystroke shows within a frame or two. Each poll is a single output_read:
+// the focused terminal is looked up only when focus changes (pane/tab/screen events).
+const POLL_MS = 30
 const COMBO_TIMEOUT_MS = 2500
 // One typed key's echo: a few bytes in a shell, a few hundred when a TUI (claude, paw chat) repaints
 // its prompt line and footer; fast typing lands several in one poll. A poll with more than this is
@@ -56,12 +58,13 @@ function keysIn(bytes: number): number {
   const sorted = [...recent].sort((a, b) => a - b)
   const keySize = sorted[Math.floor(sorted.length / 4)]
   const keys = Math.max(1, Math.min(MAX_KEYS_PER_POLL, Math.round(bytes / keySize)))
-  cmux.log(`+${bytes} bytes, key ~${keySize} → ${keys}`)
   return keys
 }
 
-function hit(now: number, keys: number) {
-  const next = (now - lastHit > COMBO_TIMEOUT_MS ? 0 : combo()) + keys
+// One keystroke: +1, a pop, a jiggle, a burst of sparks.
+function bump() {
+  const now = Date.now()
+  const next = (now - lastHit > COMBO_TIMEOUT_MS ? 0 : combo()) + 1
   lastHit = now
   setCombo(next)
   setHits(hits() + 1)
@@ -72,6 +75,12 @@ function hit(now: number, keys: number) {
     setPop(1)
     setJiggle({ x: 0, y: 0 })
   })
+}
+
+// Several keys in one poll still count one at a time, spread across the poll.
+function hit(keys: number) {
+  bump()
+  for (let i = 1; i < keys; i++) cmux.timer.after((i * POLL_MS) / keys, bump)
 }
 
 // Bytes the terminal printed since the last poll. Pages stay at 8 KiB: a bigger max_bytes fails with
@@ -96,24 +105,31 @@ async function tail(term: string): Promise<string> {
   return (await cmux.terminal.output_read({ terminal: term, after: PAST_END, max_bytes: 1 })).next_offset
 }
 
+let focusDirty = true
+
 async function poll() {
   if (polling) return
   polling = true
   try {
-    const now = Date.now()
-    const focused = await focusedTerminal()
-    if (focused !== terminal) {
-      cmux.log(`focused terminal: ${focused}`)
-      terminal = focused
-      recent.length = 0
-      if (terminal) offset = await tail(terminal)
-    } else if (terminal) {
-      const bytes = await drain(terminal)
-      if (bytes > 0 && bytes <= MAX_TYPING_BYTES) hit(now, keysIn(bytes))
+    if (focusDirty) {
+      focusDirty = false
+      const focused = await focusedTerminal()
+      if (focused !== terminal) {
+        cmux.log(`focused terminal: ${focused}`)
+        terminal = focused
+        recent.length = 0
+        if (terminal) offset = await tail(terminal)
+        return
+      }
     }
-    if (combo() > 0 && now - lastHit > COMBO_TIMEOUT_MS) setCombo(0)
+    if (terminal) {
+      const bytes = await drain(terminal)
+      if (bytes > 0 && bytes <= MAX_TYPING_BYTES) hit(keysIn(bytes))
+    }
+    if (combo() > 0 && Date.now() - lastHit > COMBO_TIMEOUT_MS) setCombo(0)
     setProblem(null)
   } catch (e) {
+    focusDirty = true
     const message = (e as Error).message
     if (message !== problem()) cmux.log(`poll failed: ${message}`)
     setProblem(message)
@@ -126,6 +142,8 @@ function start() {
   if (started) return
   started = true
   cmux.log("power mode: polling")
+  for (const stream of ["pane.changed", "tab.changed", "screen.changed", "workspace.changed"] as const) on(stream, () => (focusDirty = true))
+  cmux.timer.every(2000, () => (focusDirty = true)) // a missed focus event costs at most 2 s
   cmux.timer.every(POLL_MS, () => void poll())
 }
 

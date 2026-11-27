@@ -2573,7 +2573,15 @@
     return render;
   }
   var EVENT_STREAMS = Object.keys(events_default.events);
-  var POLL_MS = 120;
+  function on(stream, fn) {
+    if (!Object.hasOwn(events_default.events, stream)) {
+      throw new Error(`cmux-extension-sdk: unknown event stream ${JSON.stringify(stream)}; known: ${EVENT_STREAMS.join(", ")}`);
+    }
+    const off = cmux.events.on(stream, () => fn());
+    onCleanup(off);
+    return off;
+  }
+  var POLL_MS = 30;
   var COMBO_TIMEOUT_MS = 2500;
   var MAX_TYPING_BYTES = 8192;
   var MAX_KEYS_PER_POLL = 6;
@@ -2613,11 +2621,11 @@
     const sorted = [...recent].sort((a, b) => a - b);
     const keySize = sorted[Math.floor(sorted.length / 4)];
     const keys = Math.max(1, Math.min(MAX_KEYS_PER_POLL, Math.round(bytes / keySize)));
-    cmux.log(`+${bytes} bytes, key ~${keySize} → ${keys}`);
     return keys;
   }
-  function hit(now, keys) {
-    const next = (now - lastHit > COMBO_TIMEOUT_MS ? 0 : combo()) + keys;
+  function bump() {
+    const now = Date.now();
+    const next = (now - lastHit > COMBO_TIMEOUT_MS ? 0 : combo()) + 1;
     lastHit = now;
     setCombo(next);
     setHits(hits() + 1);
@@ -2628,6 +2636,11 @@
       setPop(1);
       setJiggle({ x: 0, y: 0 });
     });
+  }
+  function hit(keys) {
+    bump();
+    for (let i = 1;i < keys; i++)
+      cmux.timer.after(i * POLL_MS / keys, bump);
   }
   var PAGE = 8192;
   async function drain(term) {
@@ -2646,28 +2659,34 @@
   async function tail(term) {
     return (await cmux.terminal.output_read({ terminal: term, after: PAST_END, max_bytes: 1 })).next_offset;
   }
+  var focusDirty = true;
   async function poll() {
     if (polling)
       return;
     polling = true;
     try {
-      const now = Date.now();
-      const focused = await focusedTerminal();
-      if (focused !== terminal) {
-        cmux.log(`focused terminal: ${focused}`);
-        terminal = focused;
-        recent.length = 0;
-        if (terminal)
-          offset = await tail(terminal);
-      } else if (terminal) {
+      if (focusDirty) {
+        focusDirty = false;
+        const focused = await focusedTerminal();
+        if (focused !== terminal) {
+          cmux.log(`focused terminal: ${focused}`);
+          terminal = focused;
+          recent.length = 0;
+          if (terminal)
+            offset = await tail(terminal);
+          return;
+        }
+      }
+      if (terminal) {
         const bytes = await drain(terminal);
         if (bytes > 0 && bytes <= MAX_TYPING_BYTES)
-          hit(now, keysIn(bytes));
+          hit(keysIn(bytes));
       }
-      if (combo() > 0 && now - lastHit > COMBO_TIMEOUT_MS)
+      if (combo() > 0 && Date.now() - lastHit > COMBO_TIMEOUT_MS)
         setCombo(0);
       setProblem(null);
     } catch (e) {
+      focusDirty = true;
       const message = e.message;
       if (message !== problem())
         cmux.log(`poll failed: ${message}`);
@@ -2681,6 +2700,9 @@
       return;
     started = true;
     cmux.log("power mode: polling");
+    for (const stream of ["pane.changed", "tab.changed", "screen.changed", "workspace.changed"])
+      on(stream, () => focusDirty = true);
+    cmux.timer.every(2000, () => focusDirty = true);
     cmux.timer.every(POLL_MS, () => void poll());
   }
   function comboColor(n) {
