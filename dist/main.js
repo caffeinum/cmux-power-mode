@@ -2700,10 +2700,15 @@
       return;
     started = true;
     cmux.log("power mode: polling");
-    for (const stream of ["pane.changed", "tab.changed", "screen.changed", "workspace.changed"])
-      on(stream, () => focusDirty = true);
-    cmux.timer.every(2000, () => focusDirty = true);
     cmux.timer.every(POLL_MS, () => void poll());
+    cmux.timer.every(2000, () => focusDirty = true);
+    for (const stream of ["pane.changed", "tab.changed", "screen.changed", "workspace.changed"]) {
+      try {
+        on(stream, () => focusDirty = true);
+      } catch (e) {
+        cmux.log(`can't hear ${stream}: ${e.message}`);
+      }
+    }
   }
   function comboColor(n) {
     const h = Math.max(0, 100 - n * 1.2) / 360;

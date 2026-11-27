@@ -142,9 +142,15 @@ function start() {
   if (started) return
   started = true
   cmux.log("power mode: polling")
-  for (const stream of ["pane.changed", "tab.changed", "screen.changed", "workspace.changed"] as const) on(stream, () => (focusDirty = true))
-  cmux.timer.every(2000, () => (focusDirty = true)) // a missed focus event costs at most 2 s
   cmux.timer.every(POLL_MS, () => void poll())
+  cmux.timer.every(2000, () => (focusDirty = true)) // a missed focus event costs at most 2 s
+  for (const stream of ["pane.changed", "tab.changed", "screen.changed", "workspace.changed"] as const) {
+    try {
+      on(stream, () => (focusDirty = true))
+    } catch (e) {
+      cmux.log(`can't hear ${stream}: ${(e as Error).message}`)
+    }
+  }
 }
 
 // vscode-power-mode's colour: hsl(100 - 1.2 × combo) — green, through yellow, to red.
