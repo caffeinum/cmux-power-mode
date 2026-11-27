@@ -2577,17 +2577,11 @@
   var COMBO_TIMEOUT_MS = 2500;
   var MAX_TYPING_BYTES = 8192;
   var MAX_KEYS_PER_POLL = 6;
-  var MILESTONES = [
-    [100, "GODLIKE"],
-    [50, "UNSTOPPABLE"],
-    [25, "RAMPAGE"],
-    [10, "ON FIRE"]
-  ];
   var [combo, setCombo] = signal(0);
-  var [best, setBest] = signal(0);
+  var [pop, setPop] = signal(1);
+  var [jiggle, setJiggle] = signal({ x: 0, y: 0 });
   var [hits, setHits] = signal(0);
   var [problem, setProblem] = signal(null);
-  var shout = computed(() => MILESTONES.find(([n]) => combo() >= n)?.[1] ?? null);
   var terminal = null;
   var offset = "0";
   var lastHit = 0;
@@ -2611,19 +2605,29 @@
       return debugNull(`pane ${pane.id}: tab ${JSON.stringify(tab ?? null).slice(0, 200)}`);
     return tab.content_id;
   }
-  var keySize = 0;
+  var recent = [];
   function keysIn(bytes) {
-    if (keySize === 0 || bytes < keySize)
-      keySize = bytes;
-    return Math.max(1, Math.min(MAX_KEYS_PER_POLL, Math.round(bytes / keySize)));
+    recent.push(bytes);
+    if (recent.length > 32)
+      recent.shift();
+    const sorted = [...recent].sort((a, b) => a - b);
+    const keySize = sorted[Math.floor(sorted.length / 4)];
+    const keys = Math.max(1, Math.min(MAX_KEYS_PER_POLL, Math.round(bytes / keySize)));
+    cmux.log(`+${bytes} bytes, key ~${keySize} → ${keys}`);
+    return keys;
   }
   function hit(now, keys) {
     const next = (now - lastHit > COMBO_TIMEOUT_MS ? 0 : combo()) + keys;
     lastHit = now;
     setCombo(next);
-    if (next > best())
-      setBest(next);
     setHits(hits() + 1);
+    const kick = 2 + Math.min(10, next / 8);
+    setPop(1.25 + Math.min(0.35, next / 200));
+    setJiggle({ x: (Math.random() * 2 - 1) * kick, y: (Math.random() * 2 - 1) * kick });
+    cmux.timer.after(70, () => {
+      setPop(1);
+      setJiggle({ x: 0, y: 0 });
+    });
   }
   var PAGE = 8192;
   async function drain(term) {
@@ -2652,7 +2656,7 @@
       if (focused !== terminal) {
         cmux.log(`focused terminal: ${focused}`);
         terminal = focused;
-        keySize = 0;
+        recent.length = 0;
         if (terminal)
           offset = await tail(terminal);
       } else if (terminal) {
@@ -2679,21 +2683,20 @@
     cmux.log("power mode: polling");
     cmux.timer.every(POLL_MS, () => void poll());
   }
+  function comboColor(n) {
+    const h = Math.max(0, 100 - n * 1.2) / 360;
+    const f = (k) => {
+      const t = (k + h * 12) % 12;
+      return Math.round(255 * (0.45 - 0.45 * Math.max(-1, Math.min(t - 3, 9 - t, 1))));
+    };
+    return `#${[f(0), f(8), f(4)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+  }
   var renderSection = section(() => {
     start();
-    return Panel({ title: "Power mode" }, [
-      ZStack([
-        Particles({ preset: "sparkles", burst: hits, colors: () => combo() >= 25 ? ["#ff3b30", "#ff9500", "#ffcc00"] : null }).frame({ height: 64 }),
-        VStack({ alignment: "leading", spacing: 4 }, [
-          HStack([
-            Text(() => combo() > 0 ? `${combo()}× combo` : "Start typing").font(() => combo() >= 10 ? "title2" : "headline"),
-            Spacer(),
-            Text(() => best() > 0 ? `best ${best()}` : "").font("caption").color("secondary")
-          ]),
-          Text(() => problem() ?? shout() ?? "").font("caption").color(() => problem() ? cmux.theme.danger : cmux.theme.warning)
-        ])
-      ])
-    ]);
+    return ZStack([
+      Particles({ preset: "sparkles", burst: hits, colors: () => [comboColor(combo())] }),
+      Text(() => problem() ? "!" : String(combo())).font(() => 44 + Math.min(combo(), 80) * 0.4).weight("black").fontDesign("monospaced").contentTransition("numericText").color(() => problem() ? cmux.theme.danger : combo() > 0 ? comboColor(combo()) : cmux.theme.text.tertiary).glow(() => combo() > 0 ? { color: comboColor(combo()), radius: 6 + Math.min(combo(), 60) / 6, opacity: 0.8 } : null).scale(pop).offset(jiggle).animation({ spring: { response: 0.18, dampingFraction: 0.35 } }).help(() => problem() ?? "Power mode combo")
+    ]).frame({ height: 96 });
   });
   globalThis.__cmuxAppExports = { ...exports_main };
 })();

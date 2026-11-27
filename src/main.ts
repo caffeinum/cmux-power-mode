@@ -1,10 +1,10 @@
 // Power mode for cmux: a combo counter that climbs as you type in the focused terminal, with
-// sparks on every hit and a shout at each milestone. Inspired by hoovercj/vscode-power-mode.
+// sparks on every hit; the number pops and jiggles as in hoovercj/vscode-power-mode.
 //
 // cmux gives an extension no keystroke event, so the focused terminal's output is polled: an
 // echo of one typed key comes back as a small burst of bytes. Bigger bursts are program output
 // and don't count.
-import { cmux, computed, HStack, Panel, Particles, signal, Spacer, Text, VStack, ZStack, section } from "cmux-extension-sdk"
+import { cmux, Particles, signal, Text, ZStack, section } from "cmux-extension-sdk"
 
 const POLL_MS = 120
 const COMBO_TIMEOUT_MS = 2500
@@ -13,19 +13,14 @@ const COMBO_TIMEOUT_MS = 2500
 // program output, and an estimate of keys per poll is capped so a repaint can't jump the combo.
 const MAX_TYPING_BYTES = 8192
 const MAX_KEYS_PER_POLL = 6
-const MILESTONES: Array<[number, string]> = [
-  [100, "GODLIKE"],
-  [50, "UNSTOPPABLE"],
-  [25, "RAMPAGE"],
-  [10, "ON FIRE"],
-]
-
 const [combo, setCombo] = signal(0)
-const [best, setBest] = signal(0)
+// Each hit pops the number (scale) and knocks it sideways (jiggle); a timer settles both, and the
+// view's spring animates the way back. As in vscode-power-mode's combo meter.
+const [pop, setPop] = signal(1)
+const [jiggle, setJiggle] = signal({ x: 0, y: 0 })
 // Particles fires one burst per increase of `burst`, so this only ever counts up.
 const [hits, setHits] = signal(0)
 const [problem, setProblem] = signal<string | null>(null)
-const shout = computed(() => MILESTONES.find(([n]) => combo() >= n)?.[1] ?? null)
 
 let terminal: string | null = null
 let offset = "0"
@@ -51,19 +46,32 @@ async function focusedTerminal(): Promise<string | null> {
   return tab.content_id
 }
 
-// The size of one key's echo in this terminal: the smallest recent burst (a lone key).
-let keySize = 0
+// The size of one key's echo in this terminal: the lower quartile of recent typing bursts. Most
+// polls hold one key, so this lands on one key's size, and a stray tiny burst (a cursor blink, a
+// bell) can't shrink it the way a running minimum did.
+const recent: number[] = []
 function keysIn(bytes: number): number {
-  if (keySize === 0 || bytes < keySize) keySize = bytes
-  return Math.max(1, Math.min(MAX_KEYS_PER_POLL, Math.round(bytes / keySize)))
+  recent.push(bytes)
+  if (recent.length > 32) recent.shift()
+  const sorted = [...recent].sort((a, b) => a - b)
+  const keySize = sorted[Math.floor(sorted.length / 4)]
+  const keys = Math.max(1, Math.min(MAX_KEYS_PER_POLL, Math.round(bytes / keySize)))
+  cmux.log(`+${bytes} bytes, key ~${keySize} → ${keys}`)
+  return keys
 }
 
 function hit(now: number, keys: number) {
   const next = (now - lastHit > COMBO_TIMEOUT_MS ? 0 : combo()) + keys
   lastHit = now
   setCombo(next)
-  if (next > best()) setBest(next)
   setHits(hits() + 1)
+  const kick = 2 + Math.min(10, next / 8)
+  setPop(1.25 + Math.min(0.35, next / 200))
+  setJiggle({ x: (Math.random() * 2 - 1) * kick, y: (Math.random() * 2 - 1) * kick })
+  cmux.timer.after(70, () => {
+    setPop(1)
+    setJiggle({ x: 0, y: 0 })
+  })
 }
 
 // Bytes the terminal printed since the last poll. Pages stay at 8 KiB: a bigger max_bytes fails with
@@ -97,7 +105,7 @@ async function poll() {
     if (focused !== terminal) {
       cmux.log(`focused terminal: ${focused}`)
       terminal = focused
-      keySize = 0
+      recent.length = 0
       if (terminal) offset = await tail(terminal)
     } else if (terminal) {
       const bytes = await drain(terminal)
@@ -121,20 +129,31 @@ function start() {
   cmux.timer.every(POLL_MS, () => void poll())
 }
 
+// vscode-power-mode's colour: hsl(100 - 1.2 × combo) — green, through yellow, to red.
+function comboColor(n: number): string {
+  const h = Math.max(0, 100 - n * 1.2) / 360
+  const f = (k: number) => {
+    const t = (k + h * 12) % 12
+    return Math.round(255 * (0.45 - 0.45 * Math.max(-1, Math.min(t - 3, 9 - t, 1))))
+  }
+  return `#${[f(0), f(8), f(4)].map((v) => v.toString(16).padStart(2, "0")).join("")}`
+}
+
 export const renderSection = section(() => {
   start()
-  return Panel({ title: "Power mode" }, [
-    ZStack([
-      // First in the ZStack: drawn behind the counter, filling its frame.
-      Particles({ preset: "sparkles", burst: hits, colors: () => (combo() >= 25 ? ["#ff3b30", "#ff9500", "#ffcc00"] : null) }).frame({ height: 64 }),
-      VStack({ alignment: "leading", spacing: 4 }, [
-        HStack([
-          Text(() => (combo() > 0 ? `${combo()}× combo` : "Start typing")).font(() => (combo() >= 10 ? "title2" : "headline")),
-          Spacer(),
-          Text(() => (best() > 0 ? `best ${best()}` : "")).font("caption").color("secondary"),
-        ]),
-        Text(() => problem() ?? shout() ?? "").font("caption").color(() => (problem() ? cmux.theme.danger : cmux.theme.warning)),
-      ]),
-    ]),
-  ])
+  return ZStack([
+    // First in the ZStack: drawn behind the number, filling the frame.
+    Particles({ preset: "sparkles", burst: hits, colors: () => [comboColor(combo())] }),
+    Text(() => (problem() ? "!" : String(combo())))
+      .font(() => 44 + Math.min(combo(), 80) * 0.4)
+      .weight("black")
+      .fontDesign("monospaced")
+      .contentTransition("numericText")
+      .color(() => (problem() ? cmux.theme.danger : combo() > 0 ? comboColor(combo()) : cmux.theme.text.tertiary))
+      .glow(() => (combo() > 0 ? { color: comboColor(combo()), radius: 6 + Math.min(combo(), 60) / 6, opacity: 0.8 } : null))
+      .scale(pop)
+      .offset(jiggle)
+      .animation({ spring: { response: 0.18, dampingFraction: 0.35 } })
+      .help(() => problem() ?? "Power mode combo"),
+  ]).frame({ height: 96 })
 })
