@@ -98,7 +98,8 @@ float number(vec2 p, int n) {
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec4 cur = iCurrentCursor;
     float age = iTime - LAST_KEY_TIME;
-    bool typing = WAS_TYPING && iFocus != 0;
+    // A combo belongs to one visit to this tab: a key pressed before it last gained focus doesn't count.
+    bool typing = WAS_TYPING && iFocus != 0 && LAST_KEY_TIME > iTimeFocus;
     int combo = COMBO_INPUT;
     float seed = LAST_KEY_TIME * 17.13;
     float px = cur.w / 32.0; // scale everything with the cell, so retina and font size both work
