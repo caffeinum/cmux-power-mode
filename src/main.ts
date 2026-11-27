@@ -106,10 +106,16 @@ async function tail(term: string): Promise<string> {
 }
 
 let focusDirty = true
+let pollStarted = 0
+// A call cmux never answers would leave `polling` set and stop the counter for good; give up on a
+// poll after a second and start fresh.
+const POLL_TIMEOUT_MS = 1000
 
 async function poll() {
-  if (polling) return
+  if (polling && Date.now() - pollStarted < POLL_TIMEOUT_MS) return
+  if (polling) cmux.log("poll stuck; starting over")
   polling = true
+  pollStarted = Date.now()
   try {
     if (focusDirty) {
       focusDirty = false

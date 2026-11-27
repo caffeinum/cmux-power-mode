@@ -2660,10 +2660,15 @@
     return (await cmux.terminal.output_read({ terminal: term, after: PAST_END, max_bytes: 1 })).next_offset;
   }
   var focusDirty = true;
+  var pollStarted = 0;
+  var POLL_TIMEOUT_MS = 1000;
   async function poll() {
-    if (polling)
+    if (polling && Date.now() - pollStarted < POLL_TIMEOUT_MS)
       return;
+    if (polling)
+      cmux.log("poll stuck; starting over");
     polling = true;
+    pollStarted = Date.now();
     try {
       if (focusDirty) {
         focusDirty = false;
