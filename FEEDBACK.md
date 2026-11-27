@@ -58,6 +58,13 @@ bundle `com.cmuxterm.app.nightly`), 2026-11-27. Each item: what happened, what I
    namesake) `focused: true`, and the screen layout's `active_tab_id` names that one too. An
    extension that follows "the focused terminal" watches the wrong one. (Also: the id Claude Code
    sees as its own terminal, `caller.terminal_id` in `cmux identify`, isn't in `terminal.list`.)
+   From the source (8a3db88): by design the selected tab is the window's own (`TabSelectionMemory.swift`:
+   "the daemon's `active_tab` is only a shared default"; `plans/cmux-next/focus.md`), and the daemon's
+   `active_tab` only moves on daemon-side ops (a tab created with focus), so it sticks on the newest
+   CLI-created tab. `cmux tab focused get` asks the app and is right; extensions have no such read and
+   no event on a click. Asking for: the window's selection in `window_record` (the spec says it holds
+   "selected tab per pane"; `WindowRecordMirror.swift` leaves it out) or an app-owned `focus.get` op
+   for extensions, plus an event when it changes.
 
 ## Docs
 
