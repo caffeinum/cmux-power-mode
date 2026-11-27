@@ -53,6 +53,11 @@ bundle `com.cmuxterm.app.nightly`), 2026-11-27. Each item: what happened, what I
    the sidebar and title bar stay still; there's no `window.frame`/offset op (window actions are
    dock/stash/screenshot only). A host-run "nudge the whole window content by {x, y}" (or a `shake`
    loop effect at window level) would let power mode shake all of cmux.
+6b. **The API's focused tab doesn't follow the window.** With the `manager` tab selected and typed
+   into in the window, `tab.list` marks another tab (`paw chat @evals-intern`, the workspace's
+   namesake) `focused: true`, and the screen layout's `active_tab_id` names that one too. An
+   extension that follows "the focused terminal" watches the wrong one. (Also: the id Claude Code
+   sees as its own terminal, `caller.terminal_id` in `cmux identify`, isn't in `terminal.list`.)
 
 ## Docs
 
