@@ -49,6 +49,10 @@ bundle `com.cmuxterm.app.nightly`), 2026-11-27. Each item: what happened, what I
    the end offset in `terminal.get`) would be clearer.
 9. **`ext shot` reloads the extension**, so it can't show live state (a counter mid-combo). A
    `--no-reload` shot of the running instance would make it a test tool.
+6a. **No way to move or shake the window.** The Ghostty shader can shake one terminal's pixels, but
+   the sidebar and title bar stay still; there's no `window.frame`/offset op (window actions are
+   dock/stash/screenshot only). A host-run "nudge the whole window content by {x, y}" (or a `shake`
+   loop effect at window level) would let power mode shake all of cmux.
 
 ## Docs
 
