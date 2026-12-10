@@ -66,6 +66,17 @@ bundle `com.cmuxterm.app.nightly`), 2026-11-27. Each item: what happened, what I
    "selected tab per pane"; `WindowRecordMirror.swift` leaves it out) or an app-owned `focus.get` op
    for extensions, plus an event when it changes.
 
+## Answered (cmux app e32a221, 2026-12-09)
+
+- 4: `terminal.input` (scope `terminal_typing:read`), a per-terminal count, never the keys; `onTerminalInput` in the SDK. The extension now counts with it.
+- 5: `terminal.attach` is readable from an extension (an item callback, `render.cursor`).
+- 6, 6a: `effect.sparks` at a terminal's cursor and `effect.shake` of the whole window (scope `effect:write`). The extension uses both.
+- 6b: `window_record.changed`, with the window's own `selected_tabs` and `focused_pane`.
+- 9: `cmux ext shot --no-reload`.
+- 9b: `terminal.output_read` answers `end_offset`.
+- 3: `ext dev`/`ext shot` take over an added extension and say how to go back.
+- Still open: a uniform an extension can set on the Ghostty shader (part of 6), so the shader's number could show the real count.
+
 ## Docs
 
 10. `cmux ext --help` doesn't list `apps install`/`app.install`, and the published README of

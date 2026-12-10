@@ -1,4 +1,4 @@
-# How Cmux power mode should look
+# How Probe should look
 
 cmux draws this extension with its own controls, so it matches the app in every theme without a
 line of styling. These defaults keep it that way. `src/main.ts` already follows them: change the

@@ -2,22 +2,22 @@
 
 [![Get it on cmux](https://cmux.com/extensions/badge.svg)](https://cmux.com/extensions/caffeinum/cmux-power-mode)
 
-A sidebar combo counter for [cmux](https://cmux.com): it climbs as you type in the focused terminal,
-throws sparks on every hit and shouts at 10, 25, 50 and 100. Inspired by
-[vscode-power-mode](https://github.com/hoovercj/vscode-power-mode).
+A combo counter for [cmux](https://cmux.com): every key you type in a terminal adds one, sparks burst
+at the cursor and the whole window shakes. The number sits in the sidebar, pops and jiggles, and turns
+from green to red. Inspired by [vscode-power-mode](https://github.com/hoovercj/vscode-power-mode).
 
-cmux gives extensions no keystroke event, so it reads the focused terminal's output: the echo of one
-typed key is a small burst (up to 600 bytes, so a TUI repainting its prompt still counts) and counts as
-a hit; bigger bursts are program output and don't. Keys that don't echo are missed, and fast streaming output can add the odd hit.
-The combo resets after 2.5 s without typing.
+It counts with cmux's `terminal.input` event (how many keys, never which), and cmux plays the sparks
+and the shake (`effect.sparks`, `effect.shake`). The combo starts over in another terminal or after
+2.5 s without typing.
 
-Scopes: `workspace:read` (find the focused pane and tab), `terminal:read` (read its output).
+Scopes: `terminal_typing:read` (count your keys), `effect:write` (sparks and shake).
 
-## Sparks at the cursor (shader)
+## The combo number at the cursor (shader, optional)
 
-An extension can only draw in cmux's sidebar and panes, so the explosions at the cursor are a Ghostty
-custom shader, `shaders/power_mode.glsl`: sparks burst from the cursor and the pane shakes for a
-moment whenever the cursor moves about one cell along its row. Add to the Ghostty config cmux loads
+An extension can't draw at the cursor, so the number next to it is a Ghostty custom shader. A shader
+can't hear the extension either, so its number is the line length, not the key count; it also draws
+its own sparks and shake, so pick one of the two for those. It is `shaders/power_mode.glsl`; add to the
+Ghostty config cmux loads
 (`cmux ghostty diagnostics` lists it; on NIGHTLY `~/.config/cmux-next/classic-ghostty/config.ghostty`):
 
 ```

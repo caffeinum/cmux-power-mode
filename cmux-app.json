@@ -5,7 +5,7 @@
   "repository": "https://github.com/caffeinum/cmux-power-mode",
   "name": "Power mode",
   "version": "0.1.0",
-  "description": "A combo counter with sparks that climbs as you type in the focused terminal. Inspired by vscode-power-mode.",
+  "description": "A combo counter that climbs with every key you type, with sparks at the cursor and a window shake. Inspired by vscode-power-mode.",
   "engines": {
     "cmux": "^2.0"
   },
@@ -26,7 +26,7 @@
     "dist/"
   ],
   "scopes": {
-    "workspace:read": "Find the focused pane and tab.",
-    "terminal:read": "Watch the focused terminal's output for typed keys."
+    "terminal_typing:read": "Count the keys you type (never which keys) to grow the combo.",
+    "effect:write": "Play sparks at the cursor and shake the window as you type."
   }
 }
