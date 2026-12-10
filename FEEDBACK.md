@@ -66,16 +66,28 @@ bundle `com.cmuxterm.app.nightly`), 2026-11-27. Each item: what happened, what I
    "selected tab per pane"; `WindowRecordMirror.swift` leaves it out) or an app-owned `focus.get` op
    for extensions, plus an event when it changes.
 
-## Answered (cmux app e32a221, 2026-12-09)
+## Status on cmux 2.0.0 nightly (app bde8a03), 2026-12-10
 
-- 4: `terminal.input` (scope `terminal_typing:read`), a per-terminal count, never the keys; `onTerminalInput` in the SDK. The extension now counts with it.
+Fixed:
+- 1: `cmux apps install local/<id>` is a real command again (no more "unknown resource scope"). Right after launch it answered "app.install is disabled right now"; `ext dev` installed fine.
+- 3: `ext dev`/`ext shot` take over an added extension and say how to go back.
+- 4: `terminal.input` (scope `terminal_typing:read`), a per-terminal count, never the keys; `onTerminalInput` in the SDK. The extension counts with it.
 - 5: `terminal.attach` is readable from an extension (an item callback, `render.cursor`).
 - 6, 6a: `effect.sparks` at a terminal's cursor and `effect.shake` of the whole window (scope `effect:write`). The extension uses both.
 - 6b: `window_record.changed`, with the window's own `selected_tabs` and `focused_pane`.
 - 9: `cmux ext shot --no-reload`.
-- 9b: `terminal.output_read` answers `end_offset`.
-- 3: `ext dev`/`ext shot` take over an added extension and say how to go back.
-- Still open: a uniform an extension can set on the Ghostty shader (part of 6), so the shader's number could show the real count.
+- 9b: `terminal.output_read` takes `after: "end"` and answers `end_offset`.
+- 10: `cmux ext --help` lists `apps install`.
+
+Better, not quite:
+- 2: `--arg app=local/x` now reaches the app ("no such app") instead of an empty card, but an unknown flag still isn't refused.
+
+Still open:
+- 7: `complete` is still `false` on a live terminal and its doc still doesn't say what it means (`end_offset` makes it matter less).
+- 6 (the rest): no uniform an extension can set on the Ghostty shader, so the shader's number is the line length, not the key count.
+
+Not rechecked: 8 (raw control characters in `--json`) and 9a (`max_bytes` over 8 KiB). Right after the
+app restarted, `output_read` answered empty text on every terminal, so neither could be reproduced.
 
 ## Docs
 
