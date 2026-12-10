@@ -1,23 +1,6 @@
 // Built by cmux app pack from src/main.ts. Do not edit.
 (() => {
-  var __defProp = Object.defineProperty;
-  var __returnValue = (v) => v;
-  function __exportSetter(name, newValue) {
-    this[name] = __returnValue.bind(null, newValue);
-  }
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, {
-        get: all[name],
-        enumerable: true,
-        configurable: true,
-        set: __exportSetter.bind(all, name)
-      });
-  };
   var exports_main = {};
-  __export(exports_main, {
-    renderSection: () => renderSection
-  });
   var events_default = {
     $comment: "The event streams an extension can subscribe to (cmux.events.on, cmux.live). An event named <family>.changed is an invalidation with no payload: the app reads again (a stream fed from outside this machine, github.changed, may say {\"live\": bool} about its push channel). The daemon delivers a stream only to an app that may call its `reads` op with its optional `readsParams` (apps/subscriptions.rs stream_readable), so that op's scope is the stream's scope; a `reads` op whose catalog scope has a <placeholder> (integration.request) names the narrowed scope in `scope`. A stream with a `body` (terminal.input) carries that payload and names its own `scope`, the one scope an app needs to hear it. tools/gen-cmux-global.ts checks each `reads` against the catalog and writes the SDKs' table (cmux-extension-sdk/api.json); cmux-tui-core's routing tests check that every stream the daemon publishes is listed here.",
     version: 1,
@@ -2573,9 +2556,6 @@
   } = g;
   var linearGradient = g.linearGradient ?? ((colors, angle) => ({ linear: angle === undefined ? { colors: [...colors] } : { colors: [...colors], angle } }));
   var radialGradient = g.radialGradient ?? ((colors) => ({ radial: { colors: [...colors] } }));
-  function section(render) {
-    return render;
-  }
   var EVENT_STREAMS = Object.keys(events_default.events);
   function on(stream, fn) {
     if (!Object.hasOwn(events_default.events, stream)) {
@@ -2592,68 +2572,64 @@
         fn({ terminal: input.terminal, count: input.count });
     });
   }
+  var BASE_CURSOR = "#654735";
+  var MAX_COMBO = 255;
+  var [BASE_R, BASE_G, BASE_B] = [1, 3, 5].map((i) => parseInt(BASE_CURSOR.slice(i, i + 2), 16));
+  var WRITTEN_FLAG = BASE_B >> 2 & 1 ^ 1;
+  function encodeCombo(combo) {
+    if (!Number.isInteger(combo) || combo < 0 || combo > MAX_COMBO)
+      throw new Error(`combo must be an integer in 0..${MAX_COMBO}, got ${combo}`);
+    const channels = [BASE_R & ~7 | combo >> 5, BASE_G & ~7 | combo >> 2 & 7, BASE_B & ~7 | WRITTEN_FLAG << 2 | combo & 3];
+    return `#${channels.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+  }
   var COMBO_TIMEOUT_MS = 2500;
-  var SHAKE_EVERY_MS = 300;
-  var [combo, setCombo] = signal(0);
-  var [pop, setPop] = signal(1);
-  var [jiggle, setJiggle] = signal({ x: 0, y: 0 });
-  var [hits, setHits] = signal(0);
+  var WRITE_EVERY_MS = 50;
+  var combo = 0;
   var terminal = null;
-  var lastHit = 0;
-  var lastShake = 0;
-  var started = false;
-  function comboColor(n) {
-    const h = Math.max(0, 100 - n * 1.2) / 360;
-    const f = (k) => {
-      const t = (k + h * 12) % 12;
-      return Math.round(255 * (0.45 - 0.45 * Math.max(-1, Math.min(t - 3, 9 - t, 1))));
-    };
-    return `#${[f(0), f(8), f(4)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
-  }
-  function report(what) {
-    return (e) => cmux.log(`${what} failed: ${e.message}`);
-  }
-  function hit(term, count) {
-    const now = Date.now();
-    const fresh = term !== terminal || now - lastHit > COMBO_TIMEOUT_MS;
-    if (fresh)
-      cmux.log(`combo starts in ${term}`);
-    terminal = term;
-    lastHit = now;
-    const next = (fresh ? 0 : combo()) + count;
-    setCombo(next);
-    setHits(hits() + 1);
-    const kick = 2 + Math.min(10, next / 8);
-    setPop(1.25 + Math.min(0.35, next / 200));
-    setJiggle({ x: (Math.random() * 2 - 1) * kick, y: (Math.random() * 2 - 1) * kick });
-    cmux.timer.after(70, () => {
-      setPop(1);
-      setJiggle({ x: 0, y: 0 });
-    });
-    const intensity = Math.min(1, 0.3 + next / 60);
-    cmux.effect.sparks({ terminal: term, intensity, color: comboColor(next) }).catch(report("sparks"));
-    if (now - lastShake >= SHAKE_EVERY_MS) {
-      lastShake = now;
-      cmux.effect.shake({ intensity: Math.min(1, 0.2 + next / 100) }).catch(report("shake"));
-    }
-  }
-  function start() {
-    if (started)
+  var lastInput = 0;
+  var written = null;
+  var lastWrite = 0;
+  var writePending = false;
+  function write() {
+    writePending = false;
+    if (combo === written)
       return;
-    started = true;
-    onTerminalInput(({ terminal, count }) => hit(terminal, count));
-    cmux.timer.every(250, () => {
-      if (combo() > 0 && Date.now() - lastHit > COMBO_TIMEOUT_MS)
-        setCombo(0);
+    const value = combo;
+    written = value;
+    lastWrite = Date.now();
+    cmux.session.terminal_defaults.update({ cursor: encodeCombo(value) }).catch((e) => {
+      written = null;
+      cmux.log(`cursor colour for combo ${value} failed: ${e.message}`);
     });
-    cmux.log("power mode: listening");
   }
-  start();
-  var renderSection = section(() => {
-    return ZStack([
-      Particles({ preset: "sparkles", burst: hits, colors: () => [comboColor(combo())] }),
-      Text(() => String(combo())).font(() => 44 + Math.min(combo(), 80) * 0.4).weight("black").fontDesign("monospaced").contentTransition("numericText").color(() => combo() > 0 ? comboColor(combo()) : cmux.theme.text.tertiary).glow(() => combo() > 0 ? { color: comboColor(combo()), radius: 6 + Math.min(combo(), 60) / 6, opacity: 0.8 } : null).scale(pop).offset(jiggle).animation({ spring: { response: 0.18, dampingFraction: 0.35 } }).help("Power mode combo")
-    ]).frame({ height: 96 });
+  function scheduleWrite() {
+    if (writePending)
+      return;
+    const wait = WRITE_EVERY_MS - (Date.now() - lastWrite);
+    if (wait <= 0)
+      return write();
+    writePending = true;
+    cmux.timer.after(wait, write);
+  }
+  function setCombo(next) {
+    combo = Math.min(MAX_COMBO, next);
+    scheduleWrite();
+  }
+  function input(term, count) {
+    const now = Date.now();
+    const fresh = term !== terminal || now - lastInput > COMBO_TIMEOUT_MS;
+    terminal = term;
+    lastInput = now;
+    setCombo((fresh ? 0 : combo) + count);
+  }
+  onTerminalInput(({ terminal, count }) => input(terminal, count));
+  cmux.timer.every(250, () => {
+    if (combo > 0 && Date.now() - lastInput > COMBO_TIMEOUT_MS)
+      setCombo(0);
+    else if (combo !== written)
+      scheduleWrite();
   });
+  setCombo(0);
+  cmux.log("power mode: counting");
   globalThis.__cmuxAppExports = { ...exports_main };
 })();

@@ -2,19 +2,24 @@
 // sparks burst from the cursor, the pane shakes, and a combo number next to the cursor pops,
 // jiggles and turns from green to red. Inspired by hoovercj/vscode-power-mode.
 //
-// A shader keeps nothing between frames, so the combo is the LINE LENGTH: how far right the cursor
-// is on its row. It grows as you type, drops on backspace, and hides 2.5 s after the cursor last moved.
+// A shader keeps nothing between frames, so the cmux extension (src/main.ts) counts the combo, the
+// keys typed in a row (0..255, back to 0 after 2.5 s without a key), and passes it in the cursor
+// colour: the high bits keep the theme's cursor colour (#654735), the low bits carry the combo.
+//   red   low 3 bits = combo bits 7..5
+//   green low 3 bits = combo bits 4..2
+//   blue  low 2 bits = combo bits 1..0, blue bit 2 = the opposite of the base's bit 2
+// That flag marks a colour the extension wrote: the bare theme colour decodes as 0, nothing drawn.
 
-// ─── Inputs cmux doesn't give a shader yet ───────────────────────────────────────────────────────
-// When cmux lets an extension set a shader value (manaflow-ai/cmux#63172), replace the right-hand
-// side of each with that uniform; everything below reads only these.
+// ─── Inputs ──────────────────────────────────────────────────────────────────────────────────────
+// Everything below reads only these; swap the right-hand side when cmux gives a shader real uniforms
+// (manaflow-ai/cmux#63172).
 
-// The real keystroke count of the current combo. Today: the cursor's column on its row.
-#define COMBO_INPUT lineCombo()
+// The keystroke count of the current combo, 0..255: decoded from the cursor colour.
+#define COMBO_INPUT cursorColorCombo()
 // When the last key was pressed. Today: when the cursor last moved (output moves it too).
 #define LAST_KEY_TIME iTimeCursorChange
-// Whether the last change was the person typing. Today: the cursor stepped about one cell along its row.
-#define WAS_TYPING looksLikeTyping()
+// Whether the last cursor move was the person typing: a combo is running.
+#define WAS_TYPING (COMBO_INPUT > 0)
 
 // cmux NIGHTLY's renderer hands the shader y-DOWN coordinates (fragCoord and the cursor alike; the
 // cursor spans y − h … y): measured from where the number landed. Upstream Ghostty is y-up: set 0.
@@ -29,21 +34,14 @@ const float SHAKE_MIN_PX = 3.0;   // peak shake at the start of a combo, in pixe
 const float SHAKE_MAX_PX = 6.0;   // …growing to this by a 30× combo, and no further
 const float NUMBER_CELLS = 1.6;   // digit height, in cell heights
 
-// ─── Today's stand-ins ───────────────────────────────────────────────────────────────────────────
+// ─── Decoding ────────────────────────────────────────────────────────────────────────────────────
 
-// One cell's width: the block cursor's width, else a monospace guess from its height.
-float cellWidth() {
-    return iCurrentCursor.z > iCurrentCursor.w * 0.3 ? iCurrentCursor.z : iCurrentCursor.w * 0.5;
-}
+const int BASE_CURSOR_FLAG = (0x35 >> 2) & 1; // blue bit 2 of #654735
 
-int lineCombo() {
-    return int(floor(iCurrentCursor.x / max(cellWidth(), 1.0)));
-}
-
-bool looksLikeTyping() {
-    float dx = iCurrentCursor.x - iPreviousCursor.x;
-    bool sameRow = abs(iCurrentCursor.y - iPreviousCursor.y) < 1.0;
-    return sameRow && abs(dx) > 0.25 * cellWidth() && abs(dx) < 2.5 * cellWidth();
+int cursorColorCombo() {
+    ivec3 c = ivec3(round(iCurrentCursorColor.rgb * 255.0));
+    if (((c.b >> 2) & 1) == BASE_CURSOR_FLAG) return 0;
+    return ((c.r & 7) << 5) | ((c.g & 7) << 2) | (c.b & 3);
 }
 
 // ─── Drawing ─────────────────────────────────────────────────────────────────────────────────────
@@ -81,9 +79,9 @@ float times(vec2 p) {
     return min(segment(p, vec2(0.1, 0.15), vec2(0.7, 0.85)), segment(p, vec2(0.1, 0.85), vec2(0.7, 0.15)));
 }
 
-// Up to three digits then "×", left to right, 1.55 box widths apart.
+// Up to three digits (the combo stops at 255) then "×", left to right, 1.55 box widths apart.
 float number(vec2 p, int n) {
-    n = min(n, 999);
+    n = clamp(n, 0, 255);
     int count = n >= 100 ? 3 : n >= 10 ? 2 : 1;
     float r = 1e5;
     int div = count == 3 ? 100 : count == 2 ? 10 : 1;

@@ -3,22 +3,35 @@
 [![Get it on cmux](https://cmux.com/extensions/badge.svg)](https://cmux.com/extensions/caffeinum/cmux-power-mode)
 
 A combo counter for [cmux](https://cmux.com): every key you type in a terminal adds one, sparks burst
-at the cursor and the whole window shakes. The number sits in the sidebar, pops and jiggles, and turns
-from green to red. Inspired by [vscode-power-mode](https://github.com/hoovercj/vscode-power-mode).
+at the cursor, the pane shakes, and a number next to the cursor pops, jiggles and turns from green to
+red. Inspired by [vscode-power-mode](https://github.com/hoovercj/vscode-power-mode).
 
-It counts with cmux's `terminal.input` event (how many keys, never which), and cmux plays the sparks
-and the shake (`effect.sparks`, `effect.shake`). The combo starts over in another terminal or after
-2.5 s without typing.
+Two parts, each doing one thing:
 
-Scopes: `terminal_typing:read` (count your keys), `effect:write` (sparks and shake).
+- The extension (`src/main.ts`) only counts: cmux's `terminal.input` event (how many keys, never
+  which) adds to the combo, which stops at 255 and starts over in another terminal or after 2.5 s
+  without typing. It passes the combo on in the cursor colour (`session.terminal_defaults.update`),
+  at most once every 50 ms.
+- The Ghostty custom shader (`shaders/power_mode.glsl`) draws everything: sparks, shake and number.
 
-## The combo number at the cursor (shader, optional)
+cmux takes the cursor colour as `#rrggbb` only, so the combo rides in its low bits and the cursor
+keeps the theme's colour (`#654735`, `BASE_CURSOR` in `src/combo.ts`) to within 7 per channel:
 
-An extension can't draw at the cursor, so the number next to it is a Ghostty custom shader. A shader
-can't hear the extension either, so its number is the line length, not the key count; it also draws
-its own sparks and shake, so pick one of the two for those. It is `shaders/power_mode.glsl`; add to the
-Ghostty config cmux loads
-(`cmux ghostty diagnostics` lists it; on NIGHTLY `~/.config/cmux-next/classic-ghostty/config.ghostty`):
+| channel | high bits | low bits |
+|---|---|---|
+| red | base | combo bits 7..5 (3 bits) |
+| green | base | combo bits 4..2 (3 bits) |
+| blue | base | combo bits 1..0 (2 bits) |
+
+Blue bit 2 is set to the opposite of the base's, marking a colour the extension wrote: the bare
+theme colour decodes as combo 0, so without the extension the shader draws nothing.
+
+Scopes: `terminal_typing:read` (count your keys), `session:write` (set the cursor colour).
+
+## The shader
+
+Add it to the Ghostty config cmux loads (`cmux ghostty diagnostics` lists it; on NIGHTLY
+`~/.config/cmux-next/classic-ghostty/config.ghostty`):
 
 ```
 custom-shader = /path/to/cmux-power-mode/shaders/power_mode.glsl
@@ -49,8 +62,6 @@ While you work on it, cmux loads it as `local/cmux-power-mode`.
 The first run asks you to install it (cmux shows a card; confirm it once). Until then cmux
 loads it as a preview, so `cmux ext dev --once` still says whether it loads.
 
-Place the section from the sidebar's edit mode.
-
 ## In an agent's loop
 
 ```sh
@@ -79,7 +90,9 @@ the badge in this README.
 - `cmux-app.json`: the manifest (id, what it adds to cmux, the scopes it asks for).
 - `DESIGN.md`: how the view should look (the shape of a view, tones, fonts, symbols). Read it
   before you change `src/main.ts`; the template already follows it.
-- `src/main.ts`: the code. It imports `cmux-extension-sdk`. `dist/main.js` is built from it
+- `src/main.ts`: the counter; `src/combo.ts`: the cursor-colour encoding.
+- `shaders/power_mode.glsl`: the shader.
+- `src/main.ts` imports `cmux-extension-sdk`. `dist/main.js` is built from it
   (`bun` on PATH; without it, `dist/main.js` is loaded as it is).
 - `sdk/`: `cmux-extension-sdk` as the cmux that made this folder ships it (SDK `API_VERSION`
   matches that cmux). `tsconfig.json` points the import here, so nothing is installed from a

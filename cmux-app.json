@@ -4,29 +4,19 @@
   "id": "caffeinum/cmux-power-mode",
   "repository": "https://github.com/caffeinum/cmux-power-mode",
   "name": "Power mode",
-  "version": "0.2.0",
-  "description": "A combo counter that climbs with every key you type, with sparks at the cursor and a window shake. Inspired by vscode-power-mode.",
+  "version": "0.3.0",
+  "description": "Counts the keys you type in a row (a combo up to 255) and passes it to the power mode Ghostty shader through the cursor colour; the shader draws the sparks, shake and number.",
   "engines": {
     "cmux": "^2.0"
   },
   "runtime": {
     "main": "dist/main.js"
   },
-  "implements": {
-    "cmux.section/1": {
-      "export": "renderSection",
-      "title": "Power mode",
-      "symbol": "sparkles",
-      "options": {
-        "defaultRegion": "bottom"
-      }
-    }
-  },
   "files": [
     "dist/"
   ],
   "scopes": {
     "terminal_typing:read": "Count the keys you type (never which keys) to grow the combo.",
-    "effect:write": "Play sparks at the cursor and shake the window as you type."
+    "session:write": "Pass the combo to the power mode shader in the low bits of the cursor colour."
   }
 }
