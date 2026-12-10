@@ -39,6 +39,7 @@ function report(what: string) {
 function hit(term: string, count: number) {
   const now = Date.now()
   const fresh = term !== terminal || now - lastHit > COMBO_TIMEOUT_MS
+  if (fresh) cmux.log(`combo starts in ${term}`)
   terminal = term
   lastHit = now
   const next = (fresh ? 0 : combo()) + count
@@ -71,8 +72,10 @@ function start() {
   cmux.log("power mode: listening")
 }
 
+// Listen from load, not from the sidebar section: the effects play even when the section isn't placed.
+start()
+
 export const renderSection = section(() => {
-  start()
   return ZStack([
     // First in the ZStack: drawn behind the number, filling the frame.
     Particles({ preset: "sparkles", burst: hits, colors: () => [comboColor(combo())] }),

@@ -4,7 +4,7 @@
   "id": "caffeinum/cmux-power-mode",
   "repository": "https://github.com/caffeinum/cmux-power-mode",
   "name": "Power mode",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A combo counter that climbs with every key you type, with sparks at the cursor and a window shake. Inspired by vscode-power-mode.",
   "engines": {
     "cmux": "^2.0"

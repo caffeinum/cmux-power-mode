@@ -86,6 +86,14 @@ Still open:
 - 7: `complete` is still `false` on a live terminal and its doc still doesn't say what it means (`end_offset` makes it matter less).
 - 6 (the rest): no uniform an extension can set on the Ghostty shader, so the shader's number is the line length, not the key count.
 
+11. **`effect:write` and `terminal_typing:read` don't work after approval (2.0.0 nightly, app bde8a03).**
+    The manifest asks for both; the install card was approved (apps.json records the install with a
+    `scopes_digest`), yet every `cmux.effect.shake`/`cmux.effect.sparks` call fails with "this app
+    cannot call effect.shake" / "… effect.sparks", and `onTerminalInput` (and a raw
+    `cmux.events.on("terminal.input")`) never fires while typing in a cmux terminal. Same after a
+    version bump, `ext remove` + fresh install, an app restart, and with `ext dev` stopped. Expected:
+    the approved scopes take effect, or the card/refusal says what's missing.
+
 Not rechecked: 8 (raw control characters in `--json`) and 9a (`max_bytes` over 8 KiB). Right after the
 app restarted, `output_read` answered empty text on every terminal, so neither could be reproduced.
 

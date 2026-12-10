@@ -2616,6 +2616,8 @@
   function hit(term, count) {
     const now = Date.now();
     const fresh = term !== terminal || now - lastHit > COMBO_TIMEOUT_MS;
+    if (fresh)
+      cmux.log(`combo starts in ${term}`);
     terminal = term;
     lastHit = now;
     const next = (fresh ? 0 : combo()) + count;
@@ -2646,8 +2648,8 @@
     });
     cmux.log("power mode: listening");
   }
+  start();
   var renderSection = section(() => {
-    start();
     return ZStack([
       Particles({ preset: "sparkles", burst: hits, colors: () => [comboColor(combo())] }),
       Text(() => String(combo())).font(() => 44 + Math.min(combo(), 80) * 0.4).weight("black").fontDesign("monospaced").contentTransition("numericText").color(() => combo() > 0 ? comboColor(combo()) : cmux.theme.text.tertiary).glow(() => combo() > 0 ? { color: comboColor(combo()), radius: 6 + Math.min(combo(), 60) / 6, opacity: 0.8 } : null).scale(pop).offset(jiggle).animation({ spring: { response: 0.18, dampingFraction: 0.35 } }).help("Power mode combo")
