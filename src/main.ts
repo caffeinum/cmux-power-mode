@@ -1,7 +1,7 @@
 // Power mode for cmux: this extension only keeps the combo (keys typed in a row, 0..255) and hands
 // it to shaders/power_mode.glsl through the cursor colour, which a Ghostty shader can read
 // (iCurrentCursorColor; layout in ./combo). The shader draws the sparks, the shake and the number.
-import { cmux, onTerminalInput } from "cmux-extension-sdk"
+import { cmux, onTerminalInput, section, Text } from "cmux-extension-sdk"
 import { encodeCombo, MAX_COMBO } from "./combo"
 
 const COMBO_TIMEOUT_MS = 2500
@@ -57,3 +57,7 @@ cmux.timer.every(250, () => {
 })
 setCombo(0)
 cmux.log("power mode: counting")
+
+// cmux starts an extension only where it shows up, so it keeps a one-line section; the combo itself
+// is drawn by the shader at the cursor.
+export const renderSection = section(() => Text("Power mode is on: the shader draws the combo at your cursor."))

@@ -1,6 +1,23 @@
 // Built by cmux app pack from src/main.ts. Do not edit.
 (() => {
+  var __defProp = Object.defineProperty;
+  var __returnValue = (v) => v;
+  function __exportSetter(name, newValue) {
+    this[name] = __returnValue.bind(null, newValue);
+  }
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, {
+        get: all[name],
+        enumerable: true,
+        configurable: true,
+        set: __exportSetter.bind(all, name)
+      });
+  };
   var exports_main = {};
+  __export(exports_main, {
+    renderSection: () => renderSection
+  });
   var events_default = {
     $comment: "The event streams an extension can subscribe to (cmux.events.on, cmux.live). An event named <family>.changed is an invalidation with no payload: the app reads again (a stream fed from outside this machine, github.changed, may say {\"live\": bool} about its push channel). The daemon delivers a stream only to an app that may call its `reads` op with its optional `readsParams` (apps/subscriptions.rs stream_readable), so that op's scope is the stream's scope; a `reads` op whose catalog scope has a <placeholder> (integration.request) names the narrowed scope in `scope`. A stream with a `body` (terminal.input) carries that payload and names its own `scope`, the one scope an app needs to hear it. tools/gen-cmux-global.ts checks each `reads` against the catalog and writes the SDKs' table (cmux-extension-sdk/api.json); cmux-tui-core's routing tests check that every stream the daemon publishes is listed here.",
     version: 1,
@@ -2556,6 +2573,9 @@
   } = g;
   var linearGradient = g.linearGradient ?? ((colors, angle) => ({ linear: angle === undefined ? { colors: [...colors] } : { colors: [...colors], angle } }));
   var radialGradient = g.radialGradient ?? ((colors) => ({ radial: { colors: [...colors] } }));
+  function section(render) {
+    return render;
+  }
   var EVENT_STREAMS = Object.keys(events_default.events);
   function on(stream, fn) {
     if (!Object.hasOwn(events_default.events, stream)) {
@@ -2635,5 +2655,6 @@
   });
   setCombo(0);
   cmux.log("power mode: counting");
+  var renderSection = section(() => Text("Power mode is on: the shader draws the combo at your cursor."));
   globalThis.__cmuxAppExports = { ...exports_main };
 })();

@@ -18,5 +18,15 @@
   "scopes": {
     "terminal_typing:read": "Count the keys you type (never which keys) to grow the combo.",
     "session:write": "Pass the combo to the power mode shader in the low bits of the cursor colour."
+  },
+  "implements": {
+    "cmux.section/1": {
+      "export": "renderSection",
+      "title": "Power mode",
+      "symbol": "sparkles",
+      "options": {
+        "defaultRegion": "bottom"
+      }
+    }
   }
 }

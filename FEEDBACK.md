@@ -93,6 +93,12 @@ Still open:
     `cmux.events.on("terminal.input")`) never fires while typing in a cmux terminal. Same after a
     version bump, `ext remove` + fresh install, an app restart, and with `ext dev` stopped. Expected:
     the approved scopes take effect, or the card/refusal says what's missing.
+    Same for `session:write` (an older scope): after approving 0.3.0, `cmux.session.terminal_defaults.update`
+    answers "this app cannot call session.terminal_defaults.update", while the CLI's
+    `cmux session current terminal defaults set --cursor` works.
+12. **An extension with no `implements` entry never runs.** A runtime-only manifest validates (`ext dev --once`
+    ok true) and installs, but its module is never started, so no log and no listeners. Expected: either it
+    runs, or validation says an extension needs a place to show up.
 
 Not rechecked: 8 (raw control characters in `--json`) and 9a (`max_bytes` over 8 KiB). Right after the
 app restarted, `output_read` answered empty text on every terminal, so neither could be reproduced.
