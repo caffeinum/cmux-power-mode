@@ -14,12 +14,14 @@
 // Everything below reads only these; swap the right-hand side when cmux gives a shader real uniforms
 // (manaflow-ai/cmux#63172).
 
-// The keystroke count of the current combo, 0..255: decoded from the cursor colour.
-#define COMBO_INPUT cursorColorCombo()
+// The keystroke count of the current combo, 0..255: decoded from the cursor colour while the
+// extension writes it, else the cursor's column on its row (no extension, or cmux refusing its write).
+#define COMBO_INPUT (fromExtension() ? cursorColorCombo() : lineCombo())
 // When the last key was pressed. Today: when the cursor last moved (output moves it too).
 #define LAST_KEY_TIME iTimeCursorChange
-// Whether the last cursor move was the person typing: a combo is running.
-#define WAS_TYPING (COMBO_INPUT > 0)
+// Whether the last cursor move was the person typing: a combo is running (extension), or the cursor
+// stepped about one cell along its row (line-length fallback).
+#define WAS_TYPING (fromExtension() ? cursorColorCombo() > 0 : looksLikeTyping())
 
 // cmux NIGHTLY's renderer hands the shader y-DOWN coordinates (fragCoord and the cursor alike; the
 // cursor spans y − h … y): measured from where the number landed. Upstream Ghostty is y-up: set 0.
@@ -38,10 +40,30 @@ const float NUMBER_CELLS = 1.6;   // digit height, in cell heights
 
 const int BASE_CURSOR_FLAG = (0x35 >> 2) & 1; // blue bit 2 of #654735
 
+ivec3 cursorBytes() { return ivec3(round(iCurrentCursorColor.rgb * 255.0)); }
+
+bool fromExtension() { return ((cursorBytes().b >> 2) & 1) != BASE_CURSOR_FLAG; }
+
 int cursorColorCombo() {
-    ivec3 c = ivec3(round(iCurrentCursorColor.rgb * 255.0));
-    if (((c.b >> 2) & 1) == BASE_CURSOR_FLAG) return 0;
+    ivec3 c = cursorBytes();
     return ((c.r & 7) << 5) | ((c.g & 7) << 2) | (c.b & 3);
+}
+
+// ─── Line-length fallback ────────────────────────────────────────────────────────────────────────
+
+// One cell's width: the block cursor's width, else a monospace guess from its height.
+float cellWidth() {
+    return iCurrentCursor.z > iCurrentCursor.w * 0.3 ? iCurrentCursor.z : iCurrentCursor.w * 0.5;
+}
+
+int lineCombo() {
+    return min(255, int(floor(iCurrentCursor.x / max(cellWidth(), 1.0))));
+}
+
+bool looksLikeTyping() {
+    float dx = iCurrentCursor.x - iPreviousCursor.x;
+    bool sameRow = abs(iCurrentCursor.y - iPreviousCursor.y) < 1.0;
+    return sameRow && abs(dx) > 0.25 * cellWidth() && abs(dx) < 2.5 * cellWidth();
 }
 
 // ─── Drawing ─────────────────────────────────────────────────────────────────────────────────────

@@ -4,7 +4,7 @@
   "id": "caffeinum/cmux-power-mode",
   "repository": "https://github.com/caffeinum/cmux-power-mode",
   "name": "Power mode",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Counts the keys you type in a row (a combo up to 255) and passes it to the power mode Ghostty shader through the cursor colour; the shader draws the sparks, shake and number.",
   "engines": {
     "cmux": "^2.0"

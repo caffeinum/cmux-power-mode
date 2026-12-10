@@ -1,6 +1,6 @@
 {
   "name": "cmux-power-mode",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "A cmux extension made with cmux ext new.",
