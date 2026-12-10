@@ -19,7 +19,7 @@
     renderSection: () => renderSection
   });
   var events_default = {
-    $comment: "The event streams an extension can subscribe to (cmux.events.on, cmux.live). An event is an invalidation with no payload: the app reads again (a stream fed from outside this machine, github.changed, may say {\"live\": bool} about its push channel). The daemon delivers a stream only to an app that may call its `reads` op with its optional `readsParams` (apps/subscriptions.rs stream_readable), so that op's scope is the stream's scope; a `reads` op whose catalog scope has a <placeholder> (integration.request) names the narrowed scope in `scope`. tools/gen-cmux-global.ts checks each `reads` against the catalog and writes the SDKs' table (cmux-extension-sdk/api.json); cmux-tui-core's routing tests check that every stream the daemon publishes is listed here.",
+    $comment: "The event streams an extension can subscribe to (cmux.events.on, cmux.live). An event named <family>.changed is an invalidation with no payload: the app reads again (a stream fed from outside this machine, github.changed, may say {\"live\": bool} about its push channel). The daemon delivers a stream only to an app that may call its `reads` op with its optional `readsParams` (apps/subscriptions.rs stream_readable), so that op's scope is the stream's scope; a `reads` op whose catalog scope has a <placeholder> (integration.request) names the narrowed scope in `scope`. A stream with a `body` (terminal.input) carries that payload and names its own `scope`, the one scope an app needs to hear it. tools/gen-cmux-global.ts checks each `reads` against the catalog and writes the SDKs' table (cmux-extension-sdk/api.json); cmux-tui-core's routing tests check that every stream the daemon publishes is listed here.",
     version: 1,
     events: {
       "workspace.changed": {
@@ -45,6 +45,16 @@
       "terminal.changed": {
         docs: "A terminal started, ended or changed its title or folder.",
         reads: "terminal.list"
+      },
+      "window_record.changed": {
+        docs: "An app window's record changed: the workspace and screen it shows, its selected tab per pane (selected_tabs, pane id -> tab id), its focused pane (focused_pane), its order (lower is further front) or whether it is open. The window's own selection, not the daemon's shared default: the focused tab is the front open record's selected_tabs[focused_pane]. Read window_record.list again.",
+        reads: "window_record.list"
+      },
+      "terminal.input": {
+        docs: `The person typed, pasted or sent keys into a terminal: input from a client attached to it (cmux's own window, the phone, a TUI) or from a connection that speaks for the person. Never the keys or the text: the body is {"terminal": "term_…", "count": n}, n being the inputs to that terminal since its last event. At most one event per terminal every 50 ms while the person types, none while they do not, and none for input an extension sends or an agent or script sends without attaching to the terminal (the activity stream's rule for the person's input). Needs only terminal_typing:read, its own scope, shown on the consent sheet. Read the terminal with terminal.get or terminal.list (terminal:read).`,
+        reads: "terminal.list",
+        scope: "terminal_typing:read",
+        body: { terminal: "string", count: "integer" }
       },
       "agent.changed": {
         docs: "An agent's state changed (working, blocked, idle, done).",
@@ -521,6 +531,10 @@
         scope: "cloud:write",
         class: "mutation"
       },
+      "cloud.machine.board": {
+        scope: "cloud:read",
+        class: "read"
+      },
       "cloud.machine.connect": {
         scope: "cloud:write",
         class: "mutation"
@@ -622,6 +636,10 @@
         class: "mutation"
       },
       "cloud.vm.event.emit": {
+        scope: "cloud:execute",
+        class: "mutation"
+      },
+      "cloud.vm.machine.keep_warm": {
         scope: "cloud:execute",
         class: "mutation"
       },
@@ -788,6 +806,14 @@
       "domain.list": {
         scope: "domain:read",
         class: "read"
+      },
+      "effect.shake": {
+        scope: "effect:write",
+        class: "mutation"
+      },
+      "effect.sparks": {
+        scope: "effect:write",
+        class: "mutation"
       },
       "feed.adopt": {
         scope: "feed:write",
@@ -2314,6 +2340,8 @@
       "client.metadata.update",
       "client.sizing.release",
       "client.sizing.set",
+      "cloud.allotment.set",
+      "cloud.artifacts.read",
       "cloud.billing.checkout",
       "cloud.environment.boot",
       "cloud.environment.build",
@@ -2321,6 +2349,7 @@
       "cloud.fs.remove",
       "cloud.machine.archive_delete",
       "cloud.machine.chat_access",
+      "cloud.machine.chat_secrets",
       "cloud.machine.chief_resize",
       "cloud.machine.chief_start",
       "cloud.machine.create",
@@ -2328,9 +2357,11 @@
       "cloud.machine.fork",
       "cloud.machine.io",
       "cloud.machine.link_token",
+      "cloud.machine.place",
       "cloud.machine.resize",
       "cloud.machine.setup_desktop",
       "cloud.machine.share_chat",
+      "cloud.owner.account",
       "cloud.owner.acpmux_keyed_start",
       "cloud.owner.acpmux_person_holds",
       "cloud.owner.fork_run",
@@ -2364,6 +2395,7 @@
       "cloud.snapshot.delete",
       "cloud.snapshot.restore",
       "cloud.surge.create",
+      "cloud.vm.agent_key_create",
       "cloud.vm.domains",
       "cloud.vm.firewall_create",
       "cloud.vm.firewall_delete",
@@ -2467,6 +2499,7 @@
       "sidebar_view.attach",
       "sso.connection.activate",
       "sso.connection.create",
+      "sso.connection.create_saml",
       "sso.connection.disable",
       "sso.connection.list",
       "sso.connection.set_secret",
@@ -2486,6 +2519,10 @@
       "team.members.remove",
       "team.models_policy.get",
       "team.models_policy.set",
+      "team.provider_key.remove",
+      "team.provider_key.set",
+      "team.provider_key.status",
+      "team.provider_key.test",
       "team_vm.rebuild",
       "team_vm.retired.delete",
       "team_vm.retired.export",
@@ -2577,56 +2614,44 @@
     if (!Object.hasOwn(events_default.events, stream)) {
       throw new Error(`cmux-extension-sdk: unknown event stream ${JSON.stringify(stream)}; known: ${EVENT_STREAMS.join(", ")}`);
     }
-    const off = cmux.events.on(stream, () => fn());
+    const off = cmux.events.on(stream, (body) => fn(body));
     onCleanup(off);
     return off;
   }
-  var POLL_MS = 30;
+  function onTerminalInput(fn) {
+    return on("terminal.input", (body) => {
+      const input = body;
+      if (typeof input?.terminal === "string" && typeof input.count === "number")
+        fn({ terminal: input.terminal, count: input.count });
+    });
+  }
   var COMBO_TIMEOUT_MS = 2500;
-  var MAX_TYPING_BYTES = 8192;
-  var MAX_KEYS_PER_POLL = 6;
+  var SHAKE_EVERY_MS = 300;
   var [combo, setCombo] = signal(0);
   var [pop, setPop] = signal(1);
   var [jiggle, setJiggle] = signal({ x: 0, y: 0 });
   var [hits, setHits] = signal(0);
-  var [problem, setProblem] = signal(null);
   var terminal = null;
-  var offset = "0";
   var lastHit = 0;
-  var polling = false;
+  var lastShake = 0;
   var started = false;
-  var lastWhy = "";
-  function debugNull(why) {
-    if (why !== lastWhy)
-      cmux.log(why);
-    lastWhy = why;
-    return null;
+  function comboColor(n) {
+    const h = Math.max(0, 100 - n * 1.2) / 360;
+    const f = (k) => {
+      const t = (k + h * 12) % 12;
+      return Math.round(255 * (0.45 - 0.45 * Math.max(-1, Math.min(t - 3, 9 - t, 1))));
+    };
+    return `#${[f(0), f(8), f(4)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
   }
-  async function focusedTerminal() {
-    const panes = await cmux.pane.list({});
-    const pane = panes.find((p) => p.focused);
-    if (!pane)
-      return debugNull(`no focused pane among ${panes.length}`);
-    const tabs = await cmux.tab.list({ pane: pane.id });
-    const tab = tabs.find((t) => t.focused);
-    if (!tab || tab.content_kind !== "terminal" || typeof tab.content_id !== "string")
-      return debugNull(`pane ${pane.id}: tab ${JSON.stringify(tab ?? null).slice(0, 200)}`);
-    return tab.content_id;
+  function report(what) {
+    return (e) => cmux.log(`${what} failed: ${e.message}`);
   }
-  var recent = [];
-  function keysIn(bytes) {
-    recent.push(bytes);
-    if (recent.length > 32)
-      recent.shift();
-    const sorted = [...recent].sort((a, b) => a - b);
-    const keySize = sorted[Math.floor(sorted.length / 4)];
-    const keys = Math.max(1, Math.min(MAX_KEYS_PER_POLL, Math.round(bytes / keySize)));
-    return keys;
-  }
-  function bump() {
+  function hit(term, count) {
     const now = Date.now();
-    const next = (now - lastHit > COMBO_TIMEOUT_MS ? 0 : combo()) + 1;
+    const fresh = term !== terminal || now - lastHit > COMBO_TIMEOUT_MS;
+    terminal = term;
     lastHit = now;
+    const next = (fresh ? 0 : combo()) + count;
     setCombo(next);
     setHits(hits() + 1);
     const kick = 2 + Math.min(10, next / 8);
@@ -2636,98 +2661,29 @@
       setPop(1);
       setJiggle({ x: 0, y: 0 });
     });
-  }
-  function hit(keys) {
-    bump();
-    for (let i = 1;i < keys; i++)
-      cmux.timer.after(i * POLL_MS / keys, bump);
-  }
-  var PAGE = 8192;
-  async function drain(term) {
-    let bytes = 0;
-    for (let page = 0;page < 16; page++) {
-      const read = await cmux.terminal.output_read({ terminal: term, after: offset, max_bytes: PAGE });
-      const got = Number(read.next_offset) - Number(offset);
-      bytes += got;
-      offset = read.next_offset;
-      if (got < PAGE)
-        break;
-    }
-    return bytes;
-  }
-  var PAST_END = "999999999999";
-  async function tail(term) {
-    return (await cmux.terminal.output_read({ terminal: term, after: PAST_END, max_bytes: 1 })).next_offset;
-  }
-  var focusDirty = true;
-  var pollStarted = 0;
-  var POLL_TIMEOUT_MS = 1000;
-  async function poll() {
-    if (polling && Date.now() - pollStarted < POLL_TIMEOUT_MS)
-      return;
-    if (polling)
-      cmux.log("poll stuck; starting over");
-    polling = true;
-    pollStarted = Date.now();
-    try {
-      if (focusDirty) {
-        focusDirty = false;
-        const focused = await focusedTerminal();
-        if (focused !== terminal) {
-          cmux.log(`focused terminal: ${focused}`);
-          terminal = focused;
-          recent.length = 0;
-          if (terminal)
-            offset = await tail(terminal);
-          return;
-        }
-      }
-      if (terminal) {
-        const bytes = await drain(terminal);
-        if (bytes > 0 && bytes <= MAX_TYPING_BYTES)
-          hit(keysIn(bytes));
-      }
-      if (combo() > 0 && Date.now() - lastHit > COMBO_TIMEOUT_MS)
-        setCombo(0);
-      setProblem(null);
-    } catch (e) {
-      focusDirty = true;
-      const message = e.message;
-      if (message !== problem())
-        cmux.log(`poll failed: ${message}`);
-      setProblem(message);
-    } finally {
-      polling = false;
+    const intensity = Math.min(1, 0.3 + next / 60);
+    cmux.effect.sparks({ terminal: term, intensity, color: comboColor(next) }).catch(report("sparks"));
+    if (now - lastShake >= SHAKE_EVERY_MS) {
+      lastShake = now;
+      cmux.effect.shake({ intensity: Math.min(1, 0.2 + next / 100) }).catch(report("shake"));
     }
   }
   function start() {
     if (started)
       return;
     started = true;
-    cmux.log("power mode: polling");
-    cmux.timer.every(POLL_MS, () => void poll());
-    cmux.timer.every(2000, () => focusDirty = true);
-    for (const stream of ["pane.changed", "tab.changed", "screen.changed", "workspace.changed"]) {
-      try {
-        on(stream, () => focusDirty = true);
-      } catch (e) {
-        cmux.log(`can't hear ${stream}: ${e.message}`);
-      }
-    }
-  }
-  function comboColor(n) {
-    const h = Math.max(0, 100 - n * 1.2) / 360;
-    const f = (k) => {
-      const t = (k + h * 12) % 12;
-      return Math.round(255 * (0.45 - 0.45 * Math.max(-1, Math.min(t - 3, 9 - t, 1))));
-    };
-    return `#${[f(0), f(8), f(4)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+    onTerminalInput(({ terminal, count }) => hit(terminal, count));
+    cmux.timer.every(250, () => {
+      if (combo() > 0 && Date.now() - lastHit > COMBO_TIMEOUT_MS)
+        setCombo(0);
+    });
+    cmux.log("power mode: listening");
   }
   var renderSection = section(() => {
     start();
     return ZStack([
       Particles({ preset: "sparkles", burst: hits, colors: () => [comboColor(combo())] }),
-      Text(() => problem() ? "!" : String(combo())).font(() => 44 + Math.min(combo(), 80) * 0.4).weight("black").fontDesign("monospaced").contentTransition("numericText").color(() => problem() ? cmux.theme.danger : combo() > 0 ? comboColor(combo()) : cmux.theme.text.tertiary).glow(() => combo() > 0 ? { color: comboColor(combo()), radius: 6 + Math.min(combo(), 60) / 6, opacity: 0.8 } : null).scale(pop).offset(jiggle).animation({ spring: { response: 0.18, dampingFraction: 0.35 } }).help(() => problem() ?? "Power mode combo")
+      Text(() => String(combo())).font(() => 44 + Math.min(combo(), 80) * 0.4).weight("black").fontDesign("monospaced").contentTransition("numericText").color(() => combo() > 0 ? comboColor(combo()) : cmux.theme.text.tertiary).glow(() => combo() > 0 ? { color: comboColor(combo()), radius: 6 + Math.min(combo(), 60) / 6, opacity: 0.8 } : null).scale(pop).offset(jiggle).animation({ spring: { response: 0.18, dampingFraction: 0.35 } }).help("Power mode combo")
     ]).frame({ height: 96 });
   });
   globalThis.__cmuxAppExports = { ...exports_main };
