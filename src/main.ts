@@ -13,6 +13,7 @@ let lastInput = 0
 let written: number | null = null
 let lastWrite = 0
 let writePending = false
+let lastError = ""
 
 function write() {
   writePending = false
@@ -20,9 +21,11 @@ function write() {
   const value = combo
   written = value
   lastWrite = Date.now()
-  cmux.session.terminal_defaults.update({ cursor: encodeCombo(value) }).catch((e: unknown) => {
+  cmux.session.terminal_defaults.update({ cursor: encodeCombo(value) }).then(() => (lastError = ""), (e: unknown) => {
     written = null
-    cmux.log(`cursor colour for combo ${value} failed: ${(e as Error).message}`)
+    const message = (e as Error).message
+    if (message !== lastError) cmux.log(`cursor colour for combo ${value} failed: ${message}`)
+    lastError = message
   })
 }
 

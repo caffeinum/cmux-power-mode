@@ -2590,6 +2590,7 @@
   var written = null;
   var lastWrite = 0;
   var writePending = false;
+  var lastError = "";
   function write() {
     writePending = false;
     if (combo === written)
@@ -2597,9 +2598,12 @@
     const value = combo;
     written = value;
     lastWrite = Date.now();
-    cmux.session.terminal_defaults.update({ cursor: encodeCombo(value) }).catch((e) => {
+    cmux.session.terminal_defaults.update({ cursor: encodeCombo(value) }).then(() => lastError = "", (e) => {
       written = null;
-      cmux.log(`cursor colour for combo ${value} failed: ${e.message}`);
+      const message = e.message;
+      if (message !== lastError)
+        cmux.log(`cursor colour for combo ${value} failed: ${message}`);
+      lastError = message;
     });
   }
   function scheduleWrite() {
