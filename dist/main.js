@@ -2654,7 +2654,7 @@
       scheduleWrite();
   });
   setCombo(0);
-  cmux.log("power mode: counting");
+  cmux.log("power mode: counting keys");
   var renderSection = section(() => Text("Power mode is on: the shader draws the combo at your cursor."));
   globalThis.__cmuxAppExports = { ...exports_main };
 })();

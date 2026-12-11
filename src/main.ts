@@ -56,7 +56,7 @@ cmux.timer.every(250, () => {
   else if (combo !== written) scheduleWrite()
 })
 setCombo(0)
-cmux.log("power mode: counting")
+cmux.log("power mode: counting keys")
 
 // cmux starts an extension only where it shows up, so it keeps a one-line section; the combo itself
 // is drawn by the shader at the cursor.
